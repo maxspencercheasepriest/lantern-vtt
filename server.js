@@ -32,6 +32,9 @@ import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
 import { cleanOutcome, pluginRuleset, isPluginRuleset, keyOfRuleset } from './shared/plugin.js';
+import { cleanTable, rollTable, finder, TABLE_LIMITS } from './shared/gmtables.js';
+import { NPC_LIMITS } from './shared/npcsheet.js';
+import { builtinTables, builtinTable } from './shared/gmlib/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
@@ -195,9 +198,11 @@ export function startServer(opts = {}) {
       handouts: [],   // the GM's picture handouts: { id, name, group, image, width, height, shown }
       diceStyles: {}, // custom dice, per person: { name: { body, body2, ink, finish, pattern, picture } } (shared/dicestyle.js)
       propShares: {}, // per prop collection, per page: { [file]: 'all' | [player names] } who've been shown it
+      tables: [],     // the GM's own random tables (shared/gmtables.js); built-in ones live in shared/gmlib/
+      npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -214,6 +219,8 @@ export function startServer(opts = {}) {
     room.propState ||= {};
     room.diceStyles = Object.fromEntries(Object.entries(room.diceStyles || {}).map(([k, v]) => [k, cleanDiceStyle(v)]).filter(([, v]) => v));
     room.propShares ||= {};
+    room.tables = Array.isArray(room.tables) ? room.tables : [];
+    room.npcs = Array.isArray(room.npcs) ? room.npcs : [];
     // 0.14 shared whole collections ('all' or [names]); now it's page by page. Rebuild from the "shown" cards in chat.
     for (const [coll, v] of Object.entries(room.propShares)) {
       if (v && typeof v === 'object' && !Array.isArray(v)) continue;
@@ -1376,6 +1383,7 @@ export function startServer(opts = {}) {
       socket.emit('plugins', pluginsFor(room));
       socket.emit('props', propsFor(room, me()));
       if (me().isGM) socket.emit('handouts', room.handouts || []);
+      if (me().isGM) socket.emit('gmlib', { tables: room.tables, npcs: room.npcs });
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
       socket.emit('dice:style', diceOf(room, socket.data.name)); // your dice, as saved in this campaign
@@ -2402,6 +2410,55 @@ export function startServer(opts = {}) {
         image, caption: str(p.caption, 160), width: num(p.width, 0, 0, 20000), height: num(p.height, 0, 0, 20000),
       });
       ok(ack);
+    }));
+
+    // ----- GM prep: the campaign's own random tables and NPC library (built-ins are in shared/gmlib/) -----
+    const sendGmLib = () => { for (const s of room.sockets) if (s.data?.isGM) s.emit('gmlib', { tables: room.tables, npcs: room.npcs }); };
+    socket.on('tables:save', gmOnly((p, ack) => {
+      const old = p.id ? room.tables.find((x) => x.id === p.id) : null;
+      if (p.id && !old) throw new Error('That table has gone');
+      if (!old && room.tables.length >= TABLE_LIMITS.tables) throw new Error(`A campaign can have ${TABLE_LIMITS.tables} tables. Delete some first`);
+      const t = cleanTable(p.table, { id: old?.id || `c:${uid()}` });
+      if (old) Object.assign(old, t); else room.tables.push(t);
+      sendGmLib(); save(room); ok(ack, { id: t.id });
+    }));
+    socket.on('tables:delete', gmOnly((p, ack) => {
+      room.tables = room.tables.filter((x) => x.id !== p.id);
+      sendGmLib(); save(room); ok(ack);
+    }));
+    socket.on('table:roll', gmOnly(async (p, ack) => {
+      const own = room.tables;
+      const t = own.find((x) => x.id === p.id) || builtinTable(str(p.id, 80));
+      if (!t) throw new Error('No such table');
+      const find = finder(own, builtinTables(t.system === 'any' ? room.settings.ruleset : t.system), builtinTables(room.settings.ruleset));
+      const r = await rollTable(t, { roll: secureRoll, find });
+      const nested = r.steps.length ? `\n${r.steps.map((x) => `  ${x.name} (${x.die} → ${x.total}): ${x.text}`).join('\n')}` : '';
+      postMessage(room, {
+        kind: 'text', from: me().name, color: me().color, isGM: true, visibility: p.show ? 'all' : 'gm', to: [],
+        text: `🎲 ${t.name} (${r.die} → ${r.total})${p.show ? '' : ' · GM only'}\n${r.text}${nested}`,
+      });
+      ok(ack, { total: r.total, text: r.text });
+    }));
+    const cleanNpc = (n, id) => {
+      if (!n || typeof n !== 'object') throw new Error('Not an NPC');
+      const name = str(n.name, NPC_LIMITS.name).trim();
+      if (!name) throw new Error('Give the NPC a name');
+      return {
+        id, name, system: str(n.system, 20) || 'generic', group: str(n.group, NPC_LIMITS.group).trim(),
+        about: str(n.about, NPC_LIMITS.about), image: okImage(n.image), data: cleanSheetData(n.data || {}), updated: Date.now(),
+      };
+    };
+    socket.on('npcs:save', gmOnly((p, ack) => {
+      const old = p.id ? room.npcs.find((x) => x.id === p.id) : null;
+      if (p.id && !old) throw new Error('That NPC has gone');
+      if (!old && room.npcs.length >= NPC_LIMITS.npcs) throw new Error(`A campaign can keep ${NPC_LIMITS.npcs} NPCs. Delete some first`);
+      const n = cleanNpc(p.npc, old?.id || uid());
+      if (old) Object.assign(old, n); else room.npcs.push(n);
+      sendGmLib(); save(room); ok(ack, { id: n.id });
+    }));
+    socket.on('npcs:delete', gmOnly((p, ack) => {
+      room.npcs = room.npcs.filter((x) => x.id !== p.id);
+      sendGmLib(); save(room); ok(ack);
     }));
 
     socket.on('chat:clear', gmOnly((p, ack) => {

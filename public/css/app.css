@@ -938,3 +938,44 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .pl-help li { margin: 4px 0; }
 #draw-stamps button { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; }
 #draw-stamps .st-name { font-size: 11px; color: var(--text, #eee); }
+
+/* ---------- GM prep: Library ▸ Tables and NPCs ---------- */
+.gp-bar { flex-wrap: wrap; }
+.gp-bar select { max-width: 150px; }
+.gp-list { list-style: none; margin: 0; padding: 0 6px 6px; }
+.gp-row { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 6px; }
+.gp-row:hover { background: var(--bg-2); }
+.gp-npc { grid-template-columns: 30px 1fr auto; }
+.gp-npc img, .gp-dot { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+.gp-dot { display: grid; place-items: center; background: var(--bg-2); border: 1px solid var(--line-2); font-weight: 600; color: var(--muted); }
+.gp-name { background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; color: inherit; font: inherit; min-width: 0; }
+.gp-name .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp-name:hover { color: var(--amber-2); }
+.gp-roll { padding: 3px 10px; font-size: 12px; }
+.gp-die { font-variant-numeric: tabular-nums; }
+.gp-hint { margin: 8px 4px; }
+.gp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; }
+.gp-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.gp-actions .btn { padding: 3px 10px; font-size: 12px; }
+.gp-try { background: var(--bg-2); border: 1px solid var(--amber); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.gp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gp-table td { padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.gp-table .gp-n { width: 52px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gp-table a { color: var(--amber-2); }
+.gp-form { display: grid; gap: 8px; }
+.gp-form label { display: grid; gap: 3px; font-size: 13px; }
+.gp-form input:not([type="checkbox"]), .gp-form textarea, .gp-form select { width: 100%; box-sizing: border-box; }
+.gp-form textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.gp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gp-pic { display: flex; align-items: center; gap: 8px; }
+.gp-pic img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+.gp-npc-top { display: flex; gap: 10px; align-items: flex-start; }
+.gp-npc-top p { margin: 4px 0; }
+.gp-portrait { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; }
+.gp-stats { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.gp-stats span { display: grid; text-align: center; min-width: 44px; padding: 3px 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg-2); }
+.gp-stats small { color: var(--muted); font-size: 10px; }
+.gp-add { align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.gp-add input[type="number"] { width: 52px; }
+.gp-notes { white-space: pre-wrap; font: 12px/1.45 inherit; font-family: inherit; background: var(--bg-2); border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow: auto; }
+.armed { color: #fff !important; background: #a8322e !important; }

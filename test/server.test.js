@@ -1036,3 +1036,47 @@ test('game plugins: the GM installs one, turns it on, plays its game; its rolls 
     assert.equal((await fetch(`${URL}/api/plugins/${res.key}.zip?t=${gj.uploadToken}`)).headers.get('content-type'), 'application/zip');
   } finally { gm.close(); pl.close(); }
 });
+
+test('GM prep: own tables and NPCs are GM only; table rolls are secret unless shown', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'prep', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'prep', name: 'Portia' });
+    await emit(gm, 'settings:update', { ruleset: 'coc7' });
+    let playerGotLib = false;
+    pl.on('gmlib', () => { playerGotLib = true; });
+    const seen = [];
+    pl.on('chat', (m) => seen.push(m));
+
+    assert.match((await emit(pl, 'tables:save', { table: { name: 'Mine', rows: ['a'] } })).error, /GM/);
+    assert.match((await emit(gm, 'tables:save', { table: { name: '', rows: ['a'] } })).error, /name/);
+    const lib = next(gm, 'gmlib');
+    const { id } = await emit(gm, 'tables:save', { table: { name: 'Weird hat', rows: ['a {@Cult name} hat', 'a plain hat'] } });
+    assert.equal((await lib).tables[0].name, 'Weird hat');
+
+    // the GM's own table can use built-in ones by name; a secret roll reaches the GM only
+    const gmChat = next(gm, 'chat');
+    const r = await emit(gm, 'table:roll', { id });
+    assert.ok(r.text.endsWith('hat'));
+    const m = await gmChat;
+    assert.equal(m.visibility, 'gm');
+    assert.match(m.text, /^🎲 Weird hat \(d2 → [12]\)/);
+    const shown = next(pl, 'chat');
+    await emit(gm, 'table:roll', { id: 'coc7:newspaper-headline', show: true });
+    assert.match((await shown).text, /Newspaper headline \(d20 → \d+\)/);
+    assert.equal(seen.filter((x) => /Weird hat/.test(x.text)).length, 0, 'players never saw the secret roll');
+    assert.match((await emit(pl, 'table:roll', { id })).error, /GM/);
+
+    const lib2 = next(gm, 'gmlib');
+    const n = await emit(gm, 'npcs:save', { npc: { name: 'Mrs Pratt', system: 'coc7', group: 'Arkham', about: 'Landlady', data: { name: 'Mrs Pratt', chars: { POW: 70 } }, image: 'javascript:alert(1)' } });
+    const got = (await lib2).npcs.find((x) => x.id === n.id);
+    assert.equal(got.group, 'Arkham'); assert.equal(got.image, null); assert.equal(got.data.chars.POW, 70);
+    assert.match((await emit(pl, 'npcs:save', { npc: { name: 'x' } })).error, /GM/);
+    const lib3 = next(gm, 'gmlib');
+    await emit(gm, 'npcs:delete', { id: n.id });
+    await emit(gm, 'tables:delete', { id });
+    const after = await lib3;
+    assert.equal(after.npcs.length, 0);
+    assert.ok(!playerGotLib, 'players never get the GM library');
+  } finally { gm.close(); pl.close(); }
+});

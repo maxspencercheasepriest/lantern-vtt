@@ -488,6 +488,26 @@ In the desktop app, clicking a campaign in **Your campaigns** opens its page fir
 
 Players never see this list, only the handouts you show.
 
+### Random tables
+
+**Library → Tables** (GM only) has ready-made random tables for each game, plus any you make yourself: encounters, loot, names, rumours, newspaper headlines, starport patrons, gig complications, an NPC's personality or what they want, a yes/no oracle, and more.
+
+- **🎲 Roll** puts the result in the chat. Only you see it, unless **Show rolls to players** is ticked.
+- Click a table's name to see every result. **Try** rolls it there without posting anything.
+- **+ New table**, or **Copy and edit** on a built-in one, makes your own. Write one result per line. Start a line with a number or range (`1-3`) to make it more likely, and set **Dice** (`2d6`, `d100`) if you want, or leave it blank to roll one of each line.
+- `{2d6}` in a result rolls dice (*"{1d4+1} bandits"*), and `{@Table name}` rolls on another table, yours or a built-in one, so *"The {@Tavern word} and {@Tavern thing}"* makes tavern names.
+- The menu at the top lists another game's tables. Your own tables are saved with the campaign.
+
+### NPCs
+
+**Library → NPCs** (GM only) has townsfolk and general baddies for every game: police, doctors and cultists (plus a few horrors) for Call of Cthulhu, pirates and corporate security for Traveller, gangers and cyberpsychos for Cyberpunk RED, guards and kids and rogue robots for Tales from the Loop, thugs and monsters for Savage Worlds and generic sheets. For D&D they're the SRD's stat blocks (bandits, cultists, goblins, ogres…), and searching finds any SRD creature.
+
+- **+ Add** makes a ready-to-use character sheet in **Sheets**, owned by you and hidden from players. Drag it onto the map for a token. In an NPC's window you can add several at once (*Cultist 1, 2, 3*), and for D&D roll each one's hit points.
+- **+ New NPC** keeps your own: a name, group, description and picture, with stats from a blank sheet or copied **from a sheet** you've already filled in. **Copy to your NPCs** starts from a built-in one.
+- Your NPCs are saved with the campaign.
+
+All the built-in tables and NPCs are Lantern's own words; the D&D ones use the SRD 5.1 (CC-BY-4.0).
+
 ## Using it
 
 ### GM

@@ -141,7 +141,7 @@
         <div id="lib-results" class="lib-results" hidden></div>
         <div id="lib-browse">
           <div class="segmented lib-sections" id="lib-sections">
-            <button data-sec="notes">Notes</button><button data-sec="rules">Rules</button><button data-sec="pdfs">PDFs</button><button data-sec="props">Props</button><button data-sec="plugins">Plugins</button><button data-sec="handouts" class="gm-only">Handouts</button><button data-sec="import" class="gm-only">Import</button>
+            <button data-sec="notes">Notes</button><button data-sec="rules">Rules</button><button data-sec="pdfs">PDFs</button><button data-sec="props">Props</button><button data-sec="plugins">Plugins</button><button data-sec="tables" class="gm-only">Tables</button><button data-sec="npcs" class="gm-only">NPCs</button><button data-sec="handouts" class="gm-only">Handouts</button><button data-sec="import" class="gm-only">Import</button>
           </div>
           <div class="lib-sec" data-sec="notes">
             <div class="row"><button class="btn" id="note-new">+ New note</button></div>
@@ -179,6 +179,23 @@
               Maps, tokens, walls, characters and handouts come across. Nothing is shared with players until you
               share it, and your Roll20 game isn't touched.
             </div>
+          </div>
+          <div class="lib-sec" data-sec="tables">
+            <div class="gm-only lib-add gp-bar">
+              <button class="btn" id="table-new">+ New table</button>
+              <select id="tables-system" title="Whose built-in tables to list"></select>
+              <label class="small" title="Otherwise only you see the result"><input type="checkbox" id="tables-show"> Show rolls to players</label>
+            </div>
+            <input id="tables-q" type="search" class="handout-q" placeholder="Find a table…" autocomplete="off">
+            <div id="tables-list"></div>
+          </div>
+          <div class="lib-sec" data-sec="npcs">
+            <div class="gm-only lib-add gp-bar">
+              <button class="btn" id="npc-new">+ New NPC</button>
+              <select id="npcs-system" title="Whose built-in NPCs to list"></select>
+            </div>
+            <input id="npcs-q" type="search" class="handout-q" placeholder="Find an NPC…" autocomplete="off">
+            <div id="npcs-list"></div>
           </div>
           <div class="lib-sec" data-sec="handouts">
             <div class="gm-only lib-add">

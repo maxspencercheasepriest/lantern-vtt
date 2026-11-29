@@ -16,6 +16,7 @@ Flick runs it on **Intel Macs** as the GM: point them to the `-mac-x64.dmg` file
 ## How Flick likes to work
 
 - Wants features built end to end, then pushed to GitHub, with installers built.
+- **Always update Lantern Plus too** (Flick, 29 Nov 2026): after pushing a core change, move Lantern Plus's `core` submodule to it, run Plus's tests, bump Plus's version, push and build it, so lanternrpg.party gets every change. Do Plus first, before waiting on the core's installer build.
 - Plain, non-jargon explanations: Flick is technical (IT/infrastructure) but not a JS developer.
 - Asks questions when a choice really matters, and otherwise expects Claude to get on with it.
 - Sometimes says "don't implement yet": respect that.

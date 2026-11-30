@@ -116,7 +116,7 @@ function uploadModule(file) {
     }
     const r = j.report;
     const n = (k, one, many = `${one}s`) => (r[k] ? `${r[k]} ${r[k] === 1 ? one : many}` : null);
-    const bits = [n('scenes', 'scene'), n('notes', 'note'), n('handouts', 'handout'), n('sheets', 'character'), n('pdfs', 'PDF')].filter(Boolean);
+    const bits = [n('scenes', 'scene'), n('notes', 'note'), n('handouts', 'handout'), n('sheets', 'character'), n('tables', 'random table'), n('npcs', 'library NPC'), n('pdfs', 'PDF')].filter(Boolean);
     setStatus(`<b>${esc(r.title)}</b> is in: ${bits.join(', ') || 'nothing new'}.`
       + '<div class="muted small">The maps are in the scene bar, the notes under Notes, the pictures under Handouts and the books under PDFs. Nothing is shared with players until you share it.</div>');
     toast(`${r.title} is ready`);

@@ -881,6 +881,8 @@ test('opening a .lantern module: GM only, into a blank game, both the new format
         notes: [{ id: 'n1', title: 'Arrival', body: 'Read [[pdf:Players’ guide#1]].', folder: 'Chapter 1', share: 'all' }],
         handouts: [{ id: 'h1', name: 'The Letter', group: 'Chapter 1', image: `/uploads/${pic}`, width: 10, height: 10, shown: true }],
         page: { title: 'Gallows Hill', description: 'A small town with a big secret.' },
+        tables: [{ id: 'c:x', name: 'Hill weather', group: 'Gallows', rows: [{ min: 1, max: 1, text: 'Fog' }, { min: 2, max: 2, text: 'Rain' }] }, { name: '', rows: [] }],
+        npcs: [{ id: 'q', name: 'The Hangman', system: 'coc7', group: 'Gallows', about: 'Still on duty.', image: `/uploads/${pic}`, data: { name: 'The Hangman' } }],
       },
       docs: [{ id: pdfId, title: 'Players’ guide', pages: 1 }],
     };
@@ -904,7 +906,7 @@ test('opening a .lantern module: GM only, into a blank game, both the new format
     const res = await post(gj.uploadToken);
     assert.equal(res.status, 200);
     const { report } = await res.json();
-    assert.deepEqual([report.title, report.scenes, report.notes, report.handouts, report.sheets, report.pdfs], ['The Haunting of Gallows Hill', 1, 1, 1, 1, 1]);
+    assert.deepEqual([report.title, report.scenes, report.notes, report.handouts, report.sheets, report.pdfs, report.tables, report.npcs], ['The Haunting of Gallows Hill', 1, 1, 1, 1, 1, 1, 1]);
     const scenes = await scenesP;
     assert.deepEqual(scenes.list.map((s) => s.name), ['The Hill'], 'the blank Scene 1 made way for the module');
     assert.ok(fs.existsSync(path.join(dataDir, 'uploads', pic)), 'its pictures are unpacked');
@@ -922,6 +924,9 @@ test('opening a .lantern module: GM only, into a blank game, both the new format
     assert.deepEqual([saved.handouts[0].name, saved.handouts[0].shown], ['The Letter', false]);
     assert.equal(saved.settings.ruleset, 'coc7');
     assert.equal(saved.page.title, 'Gallows Hill');
+    assert.deepEqual([saved.tables[0].name, saved.tables[0].group, saved.tables[0].rows.length], ['Hill weather', 'Gallows', 2], 'the module brings its random tables (a broken one is left out)');
+    assert.notEqual(saved.tables[0].id, 'c:x');
+    assert.deepEqual([saved.npcs[0].name, saved.npcs[0].image], ['The Hangman', `/uploads/${pic}`]);
     const lib = JSON.parse(fs.readFileSync(path.join(dataDir, 'library', 'library.json'), 'utf8'));
     const doc = (lib.docs || lib).find((d) => d.id === pdfId);
     assert.equal(doc?.title, 'Players’ guide', 'the PDF is in the library, keeping its id');
@@ -938,6 +943,8 @@ test('opening a .lantern module: GM only, into a blank game, both the new format
     await new Promise((r) => setTimeout(r, 1200));
     const again = JSON.parse(fs.readFileSync(path.join(dataDir, 'rooms', 'gallows.json'), 'utf8'));
     assert.equal(again.scenes.length, 2, 'added alongside, not replacing');
+    assert.equal(again.tables.length, 1, 'a table with the same name isn\'t added twice');
+    assert.equal(again.npcs.length, 2);
     assert.equal(again.page.title, 'Gallows Hill', "a game that's going keeps its own page");
   } finally { gm.close(); pl.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });

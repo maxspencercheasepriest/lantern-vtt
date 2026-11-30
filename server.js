@@ -1141,6 +1141,16 @@ export function startServer(opts = {}) {
   // Lantern Server's marketplace exports these. Everything in the module is added to the game: scenes, notes,
   // handouts, the GM's characters (NPCs), music, and its PDFs into the library. A game that's still blank gets the
   // module's title, description and game system too.
+  // an NPC for the GM's library (Library ▸ NPCs); also used when a module brings its own
+  const cleanNpc = (n, id) => {
+    if (!n || typeof n !== 'object') throw new Error('Not an NPC');
+    const name = str(n.name, NPC_LIMITS.name).trim();
+    if (!name) throw new Error('Give the NPC a name');
+    return {
+      id, name, system: str(n.system, 20) || 'generic', group: str(n.group, NPC_LIMITS.group).trim(),
+      about: str(n.about, NPC_LIMITS.about), image: okImage(n.image), data: cleanSheetData(n.data || {}), updated: Date.now(),
+    };
+  };
   async function importModule(roomId, file, { gm = '' } = {}) {
     const room = getRoom(roomId);
     const tmp = path.join(DATA_DIR, 'tmp', `module-${Date.now()}-${uid()}`);
@@ -1199,6 +1209,22 @@ export function startServer(opts = {}) {
         if (!image || room.handouts.length >= 1000) continue;
         room.handouts.push({ id: uid(), name: str(h.name, 80) || 'Handout', group: str(h.group, 40), image, width: num(h.width, 0, 0, 20000), height: num(h.height, 0, 0, 20000), shown: false });
       }
+      // the module's random tables and NPC library (since 0.42.0): new ids; a table whose name is taken is skipped
+      room.tables ||= []; room.npcs ||= [];
+      let tablesIn = 0; let npcsIn = 0;
+      for (const t of arr(snap.tables)) {
+        if (room.tables.length >= TABLE_LIMITS.tables) break;
+        try {
+          const ct = cleanTable(t, { id: `c:${uid()}` });
+          if (room.tables.some((x) => x.name.toLowerCase() === ct.name.toLowerCase())) continue;
+          room.tables.push(ct); tablesIn++;
+        } catch { /* a broken table is left out */ }
+      }
+      for (const n of arr(snap.npcs)) {
+        if (room.npcs.length >= NPC_LIMITS.npcs) break;
+        try { room.npcs.push(cleanNpc(n, uid())); npcsIn++; } catch { /* left out */ }
+      }
+      for (const s of room.sockets) if (s.data?.isGM) s.emit('gmlib', { tables: room.tables, npcs: room.npcs });
       // music: only into a game that has none yet
       if (snap.audio && !room.audio.tracks.length) room.audio = SB.loadAudio(snap.audio);
       if (wasBlank) {
@@ -1210,7 +1236,7 @@ export function startServer(opts = {}) {
       for (const s of room.sockets) if (s.data?.isGM) s.emit('handouts', room.handouts);
       sendSceneList(room); sendScene(room); sendSheets(room); sendNotes(room); sendAudio(room); sendSettings(room); sendPage(room); sendLibraryAll();
       save(room);
-      const report = { title: str(meta.title, 80) || 'The module', scenes: scenesIn.length, notes: arr(snap.notes).length, handouts: arr(snap.handouts).length, sheets: sheetIds.size, pdfs: docs.length, pictures: uploads };
+      const report = { title: str(meta.title, 80) || 'The module', scenes: scenesIn.length, notes: arr(snap.notes).length, handouts: arr(snap.handouts).length, sheets: sheetIds.size, tables: tablesIn, npcs: npcsIn, pdfs: docs.length, pictures: uploads };
       log(`  Opened ${report.title} into ${room.id}: ${report.scenes} scenes, ${report.notes} notes, ${report.handouts} handouts, ${report.pdfs} PDFs`);
       return report;
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -2439,15 +2465,6 @@ export function startServer(opts = {}) {
       });
       ok(ack, { total: r.total, text: r.text });
     }));
-    const cleanNpc = (n, id) => {
-      if (!n || typeof n !== 'object') throw new Error('Not an NPC');
-      const name = str(n.name, NPC_LIMITS.name).trim();
-      if (!name) throw new Error('Give the NPC a name');
-      return {
-        id, name, system: str(n.system, 20) || 'generic', group: str(n.group, NPC_LIMITS.group).trim(),
-        about: str(n.about, NPC_LIMITS.about), image: okImage(n.image), data: cleanSheetData(n.data || {}), updated: Date.now(),
-      };
-    };
     socket.on('npcs:save', gmOnly((p, ack) => {
       const old = p.id ? room.npcs.find((x) => x.id === p.id) : null;
       if (p.id && !old) throw new Error('That NPC has gone');

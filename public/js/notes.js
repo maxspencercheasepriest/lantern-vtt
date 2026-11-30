@@ -24,7 +24,7 @@ const shareText = (s) => (s === 'all' ? 'Shared with everyone' : Array.isArray(s
 export function renderNotesList() {
   const box = $('#notes-list');
   if (!box) return;
-  const visible = [...notes].sort((a, b) => (a.folder || '').localeCompare(b.folder || '') || a.title.localeCompare(b.title));
+  const visible = [...notes].sort((a, b) => (a.folder || '').localeCompare(b.folder || '') || a.title.localeCompare(b.title, undefined, { numeric: true }));
   if (!visible.length) {
     box.innerHTML = `<p class="muted small">${store.isGM ? 'Keep your adventure here: scenes, NPCs, clues, read-aloud text. Notes stay private until you share them.' : 'Your own notes, and anything the GM shares, appear here.'}</p>`;
     return;

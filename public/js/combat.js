@@ -1,6 +1,7 @@
 // Combat tracker: initiative order, turns and rounds, hit points, conditions with durations.
 import { $, esc, store, call, toast } from './util.js';
 import { systemFor } from './systems.js';
+import { SETTINGS } from '../../shared/settings.js';
 import { roll } from './rolls.js';
 import { getSelectedTokenId, requestDraw } from './map.js';
 
@@ -16,9 +17,16 @@ const CONDITIONS = {
   traveller: ['Stunned', 'Prone', 'Seriously wounded', 'Unconscious', 'In cover'],
   cpr: ['Seriously wounded', 'Mortally wounded', 'Prone', 'Grappled', 'In cover'],
   generic: ['Prone', 'Stunned', 'Poisoned', 'Unconscious', 'Hidden'],
+  fate: ['Taken out', 'Conceded', 'Mild consequence', 'Moderate consequence', 'Severe consequence', 'Boost'],
+  yze: ['Broken', 'Exhausted', 'Battered', 'Wounded', 'Angry', 'Frightened', 'Hopeless'],
+  '2d20': ['Stunned', 'Prone', 'Dazed', 'Injured', 'In cover', 'Pinned'],
+  lasers: ['Hurt', 'Captured', 'Distracted'],
+  honeyheist: ['Full bear', 'Greedy', 'Caught'],
+  risus: ['Out of the fight', 'Lost dice'],
 };
 // how a player rolls their own initiative (card-based and DEX-ordered games don't roll)
-const INIT_DICE = { dnd5e: '1d20', generic: '1d20', traveller: '2d6', cpr: '1d10' };
+const INIT_DICE = { dnd5e: '1d20', generic: '1d20', traveller: '2d6', cpr: '1d10', lasers: '1d6', honeyheist: '1d6', risus: '1d6' };
+const INIT_STAT = { coc7: 'DEX', fate: 'Notice (or Quick)', '2d20': 'Agility' };
 const ruleset = () => store.settings?.ruleset || 'generic';
 const sgn = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -198,10 +206,10 @@ export function render() {
   const c = store.combat || { entries: [], active: false, round: 0, turn: 0 };
   const rs = ruleset();
   const gm = store.isGM;
-  const kind = { dnd5e: 'roll', generic: 'roll', traveller: 'roll', cpr: 'roll', coc7: 'stat', tftl: 'cards', swade: 'deck' }[rs];
+  const kind = { dnd5e: 'roll', generic: 'roll', traveller: 'roll', cpr: 'roll', coc7: 'stat', tftl: 'cards', swade: 'deck', fate: 'stat', yze: 'cards', '2d20': 'stat', lasers: 'roll', honeyheist: 'roll', risus: 'roll' }[rs];
   const how = {
     roll: `Initiative: ${INIT_DICE[rs]} + modifier, highest first`,
-    stat: 'Initiative: DEX order, highest first (readied firearms +50)',
+    stat: rs === 'coc7' ? 'Initiative: DEX order, highest first (readied firearms +50)' : `Initiative: ${INIT_STAT[rs] || 'modifier'} order, highest first`,
     cards: 'Initiative: cards 1–10 dealt each round, lowest first',
     deck: 'Initiative: action cards dealt each round, highest first',
   }[kind];
@@ -221,7 +229,7 @@ export function render() {
     </div>
     <div class="row combat-add"><input class="add-name" placeholder="Add by name, e.g. Bandit" maxlength="60"><button class="btn" data-a="add-name">Add</button></div>
     <div class="row small">${kind === 'roll' ? '<button class="btn ghost" data-a="roll-npcs">Roll NPC initiative</button>' : ''}
-      ${c.entries.length ? `<button class="btn ghost" data-a="reroll">${kind === 'roll' ? 'Re-roll all' : kind === 'stat' ? 'Re-order by DEX' : 'Deal again'}</button>` : ''}
+      ${c.entries.length ? `<button class="btn ghost" data-a="reroll">${kind === 'roll' ? 'Re-roll all' : kind === 'stat' ? `Re-order by ${INIT_STAT[rs] || 'modifier'}` : 'Deal again'}</button>` : ''}
       <span style="flex:1"></span>${c.active ? '<label class="check small"><input type="checkbox" class="end-npcs"> remove NPCs when ending</label>' : c.entries.length ? '<button class="btn ghost danger" data-a="clear">Clear</button>' : ''}</div>` : ''}
     <ol class="combat-list">${c.entries.map((e, i) => {
       const isActive = c.active && i === c.turn;
@@ -243,5 +251,5 @@ export function render() {
         ${gm ? `<div class="acts"><button class="b" data-a="side" title="Switch PC / NPC">${e.side === 'pc' ? 'PC' : 'NPC'}</button><button class="b" data-a="hide" title="${e.hidden ? 'Show to players' : 'Hide from players'}">${e.hidden ? '◌' : '●'}</button><button class="b" data-a="remove" title="Remove">✕</button></div>` : ''}
       </li>`;
     }).join('') || `<li class="empty muted">${gm ? 'Add tokens from the map, monsters from the Rules, or type a name.' : 'Nothing happening yet.'}</li>`}</ol>
-    <datalist id="cond-list">${(CONDITIONS[rs] || CONDITIONS.generic).map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
+    <datalist id="cond-list">${(SETTINGS[store.settings?.setting]?.conditions || CONDITIONS[rs] || CONDITIONS.generic).map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
 }

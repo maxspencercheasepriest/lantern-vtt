@@ -11,7 +11,7 @@ const val = (v) => (v == null || v === '' ? '—' : String(v));
 export const CARD_LAYOUTS = { classic: 'Classic (picture on top)', full: 'Full picture', framed: 'Framed portrait' };
 /** Game plugins' card facts by ruleset id (the browser's plugins.js fills this in). */
 export const CARD_PLUGINS = {};
-export const CARD_SYSTEM_NAMES = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', tftl: 'Tales from the Loop', generic: '' };
+export const CARD_SYSTEM_NAMES = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', tftl: 'Tales from the Loop', fate: 'Fate', yze: 'Year Zero', '2d20': '2d20', lasers: 'Lasers & Feelings', honeyheist: 'Honey Heist', risus: 'Risus', generic: '' };
 
 /**
  * What goes on a character's card, from their sheet: { name, subtitle, stats: [[label, value]] (up to 10), extras:
@@ -40,6 +40,24 @@ export function cardFacts(system, d = {}) {
     case 'tftl':
       return { name, subtitle: text([d.type, d.age ? `age ${d.age}` : ''].filter(Boolean).join(' · '), 60),
         stats: Object.entries(d.attrs || {}).slice(0, 4).map(([k, v]) => [k, val(v)]), extras: [['Luck', val(d.luck)], ...(d.iconic?.name ? [['Iconic item', text(d.iconic.name, 24)]] : [])] };
+    case 'fate': {
+      const list = (d.mode === 'fae' ? d.approaches : d.skills) || [];
+      return { name, subtitle: text(d.highConcept, 60),
+        stats: list.filter((x) => +x?.level > 0).sort((a, b) => b.level - a.level).slice(0, 8).map((x) => [text(x.name, 14), `+${val(x.level)}`]),
+        extras: [['Trouble', text(d.trouble, 24)], ['Refresh', val(d.refresh)]].filter(([, v]) => v !== '' && v !== '–') };
+    }
+    case 'yze':
+      return { name, subtitle: text(d.concept, 60), stats: Object.entries(d.attrs || {}).slice(0, 4).map(([k, v]) => [text(k, 14), val(v)]),
+        extras: (Array.isArray(d.skills) ? d.skills : []).filter((x) => +x?.level > 0).sort((a, b) => b.level - a.level).slice(0, 3).map((x) => [text(x.name, 14), val(x.level)]) };
+    case '2d20':
+      return { name, subtitle: text([d.concept, d.background].filter(Boolean).join(' · '), 60), stats: pick(d.attrs, ['Agility', 'Brawn', 'Coordination', 'Insight', 'Reason', 'Will']),
+        extras: [['Stress', val(d.stressMax)], ['Fortune', val(d.fortune)]] };
+    case 'lasers':
+      return { name, subtitle: text([d.style, d.role].filter(Boolean).join(' '), 60), stats: [['Number', val(d.number)]], extras: d.goal ? [['Goal', text(d.goal, 24)]] : [] };
+    case 'honeyheist':
+      return { name, subtitle: text([d.descriptor, d.kind, d.role].filter(Boolean).join(' · '), 60), stats: [['Bear', val(d.bear)], ['Criminal', val(d.criminal)]], extras: d.hat ? [['Hat', text(d.hat, 24)]] : [] };
+    case 'risus':
+      return { name, subtitle: text(d.concept, 60), stats: (Array.isArray(d.cliches) ? d.cliches : []).slice(0, 6).map((c) => [text(c.name, 14), `${val(c.dice)}d6`]), extras: [] };
     default:
       return { name, subtitle: '', stats: (Array.isArray(d.fields) ? d.fields : []).slice(0, 8).map((f) => [text(f.label, 14) || '?', val(text(f.value, 12))]), extras: d.hpMax ? [['HP', `${val(d.hp)}/${val(d.hpMax)}`]] : [] };
   }

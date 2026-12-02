@@ -1087,3 +1087,42 @@ test('GM prep: own tables and NPCs are GM only; table rolls are secret unless sh
     assert.ok(!playerGotLib, 'players never get the GM library');
   } finally { gm.close(); pl.close(); }
 });
+
+test('settings on top of a ruleset, and 2d20 Momentum/Threat pools', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'settings-test', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'settings-test', name: 'Portia' });
+    await new Promise((r) => setTimeout(r, 150)); // let the join's own settings arrive first
+    // a ruleset and a setting in one go; a new setting brings its theme
+    const st = next(pl, 'settings');
+    assert.ok((await emit(gm, 'settings:update', { ruleset: 'swade', setting: 'deadlands' })).ok);
+    const s1 = await st;
+    assert.equal(s1.ruleset, 'swade');
+    assert.equal(s1.setting, 'deadlands');
+    assert.equal(s1.theme, 'western');
+    assert.match((await emit(gm, 'settings:update', { setting: 'vaesen' })).error, /isn’t for this campaign’s game/);
+    assert.equal((await emit(pl, 'settings:update', { setting: null })).error, 'GM only');
+    // changing game drops a setting that doesn't fit; Tales from the Loop picks its own ruleset
+    await emit(gm, 'settings:update', { ruleset: 'fate' });
+    await emit(gm, 'settings:update', { setting: 'tftl' });
+    const s2 = await (async () => { const p = next(pl, 'settings'); await emit(gm, 'settings:update', { soundOn: 'all' }); return p; })();
+    assert.equal(s2.ruleset, 'tftl');
+    assert.equal(s2.setting, undefined);
+    // pools: anyone moves Momentum (0–6), only the GM moves Threat
+    await emit(gm, 'settings:update', { ruleset: '2d20', setting: 'achtung-2d20' });
+    assert.deepEqual((await emit(pl, 'pools:set', { momentum: 9 })).momentum, 6);
+    assert.equal((await emit(pl, 'pools:set', { threat: 3 })).error, 'Only the GM changes Threat');
+    const s3 = next(pl, 'settings');
+    assert.equal((await emit(gm, 'pools:set', { threat: 4, momentum: 2 })).threat, 4);
+    assert.deepEqual((await s3).pools, { momentum: 2, threat: 4 });
+    // a 2d20 roll from the sheet keeps its target, focus and complications through the server
+    const rolled = next(pl, 'chat');
+    await emit(pl, 'roll:digital', { expr: '3d20u12f2c19', meta: { check: { type: 'd20', target: 2 } } });
+    const m = await rolled;
+    const msg = Array.isArray(m) ? m.at(-1) : m;
+    assert.equal(msg.result.mode, 'successes');
+    assert.equal(msg.result.parts[0].under, 12);
+    assert.equal(msg.meta.check.type, 'd20');
+  } finally { gm.close(); pl.close(); }
+});

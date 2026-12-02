@@ -9,6 +9,7 @@ import { initVideo } from './video.js';
 import { initNotes, renderNotesList, newNote, openNoteByTitle, openNote } from './notes.js';
 import { renderRulesPanel, openEntryByName, setPanelRuleset } from './rules.js';
 import { RULESET_INFO } from '/rules/references.js';
+import { SETTINGS, settingsFor } from '../../shared/settings.js';
 import { APP, SERVER } from './net.js';
 import { initSounds } from './sounds.js';
 import { initAudio } from './audio.js';
@@ -27,6 +28,7 @@ import { THEMES, themeBackdrop } from './themes.js';
 import { openCardDesigner, cardDesignerSheets } from './carddesigner.js';
 import { initThumb } from './thumb.js';
 import { initMapgen } from './mapgen-ui.js';
+import { initPools } from './pools.js';
 
 // In the Android app the interface is local and the server is wherever the player points it.
 const socket = APP ? io(SERVER || 'http://invalid.local', { autoConnect: !!SERVER }) : io({ autoConnect: true });
@@ -143,8 +145,8 @@ socket.on('settings', (st) => {
   if (st.ruleset) closeWindow('ruleset-choose'); // chosen somewhere else (the import asks too)
   if (first && store.isGM && !st.ruleset) {
     // the desktop launcher may already know which ruleset the GM wants
-    const wanted = window.lanternDesktop?.autoJoin?.ruleset;
-    if (wanted && RULESET_INFO[wanted]) call(socket, 'settings:update', { ruleset: wanted }).catch(() => {});
+    const [wanted, setting] = String(window.lanternDesktop?.autoJoin?.ruleset || '').split(':');
+    if (wanted && RULESET_INFO[wanted]) call(socket, 'settings:update', { ruleset: wanted, ...(setting ? { setting } : {}) }).catch(() => {});
     else chooseRuleset();
   }
 });
@@ -480,6 +482,7 @@ initDice3d(socket);
 initMyDice(socket);
 initThumb(socket);
 initMapgen(socket);
+initPools(socket);
 initShare();
 initCombat(socket);
 initVideo(socket);
@@ -499,14 +502,39 @@ initGoDice({
 const rsSel = $('#ruleset');
 // the games a campaign can be: the built-in ones, and any plugin's in play here
 const pickable = () => Object.entries(RULESET_INFO).filter(([, v]) => !v.rulesOnly);
-const fillRulesets = () => { rsSel.innerHTML = pickable().map(([k, v]) => `<option value="${k}">${esc(v.name)}${v.plugin ? ' (plugin)' : ''}</option>`).join(''); rsSel.value = store.settings?.ruleset || 'generic'; };
+const opt = ([k, v]) => `<option value="${k}">${esc(v.name)}${v.plugin ? ' (plugin)' : ''}</option>`;
+const fillRulesets = () => {
+  const list = pickable();
+  rsSel.innerHTML = list.filter(([, v]) => !v.fun).map(opt).join('') + (list.some(([, v]) => v.fun) ? `<optgroup label="Just for fun">${list.filter(([, v]) => v.fun).map(opt).join('')}</optgroup>` : '');
+  rsSel.value = store.settings?.ruleset || 'generic';
+};
+// settings sit under their game system (Tales from the Loop counts as a Year Zero setting with its own ruleset)
+const setSel = $('#setting');
+const systemOfRuleset = (rs) => (rs === 'tftl' ? 'yze' : rs);
+function syncSetting() {
+  const rs = store.settings?.ruleset || 'generic';
+  const list = settingsFor(systemOfRuleset(rs));
+  $('#setting-row').hidden = !list.length;
+  setSel.innerHTML = `<option value="">None (plain ${esc(RULESET_INFO[systemOfRuleset(rs)]?.name || '')})</option>` + list.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+  setSel.value = rs === 'tftl' ? 'tftl' : store.settings?.setting || '';
+}
+/** What to send to pick a setting (or none) from the current ruleset. */
+function settingChange(v) {
+  const rs = store.settings?.ruleset || 'generic';
+  if (!v) return rs === 'tftl' ? { ruleset: 'yze' } : { setting: null };
+  if (SETTINGS[v].ruleset) return { setting: v };
+  return rs === SETTINGS[v].system ? { setting: v } : { ruleset: SETTINGS[v].system, setting: v };
+}
+setSel.onchange = () => call(socket, 'settings:update', settingChange(setSel.value)).then(() => toast(setSel.value ? `Setting: ${SETTINGS[setSel.value].name}` : 'No setting'), (e) => toast(e.message, true));
 fillRulesets();
 store.on('plugins', () => { fillRulesets(); renderMacros(); if (store.settings) syncRuleset(); });
 rsSel.onchange = () => call(socket, 'settings:update', { ruleset: rsSel.value }).then(() => toast(`Ruleset: ${RULESET_INFO[rsSel.value].name}`), (e) => toast(e.message, true));
 function syncRuleset() {
   const rs = store.settings?.ruleset || 'generic';
   rsSel.value = rs;
-  $('#ruleset-blurb').textContent = RULESET_INFO[rs]?.blurb || '';
+  const set = SETTINGS[store.settings?.setting];
+  $('#ruleset-blurb').textContent = set ? set.blurb : RULESET_INFO[rs]?.blurb || '';
+  syncSetting();
   setPanelRuleset(null);
   if (currentSection === 'rules') renderRulesPanel($('#rules-panel'));
   renderMacros();
@@ -514,8 +542,11 @@ function syncRuleset() {
 function chooseRuleset() {
   const w = openWindow('ruleset-choose', { title: 'Which game is this campaign?', width: 420, height: 520 });
   w.body.innerHTML = `<p class="muted small" style="margin-top:0">This sets the character sheets, initiative and built-in rules. You can change it later in the Scene tab.</p>
-    <div class="rs-choices">${pickable().map(([k, v]) => `<button class="rs-choice" data-rs="${k}"><b>${esc(v.name)}</b><span>${esc(v.blurb)}</span></button>`).join('')}</div>`;
-  w.body.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = () => call(socket, 'settings:update', { ruleset: b.dataset.rs }).then(() => w.close(), (e) => toast(e.message, true))));
+    <div class="rs-choices">${pickable().filter(([, v]) => !v.fun).map(([k, v]) => `<button class="rs-choice" data-rs="${k}"><b>${esc(v.name)}</b><span>${esc(v.blurb)}</span></button>
+      ${settingsFor(k).map((x) => `<button class="rs-choice rs-setting" data-rs="${x.ruleset || k}" data-setting="${x.ruleset ? '' : x.id}"><b>↳ ${esc(x.name)}</b><span>${esc(x.blurb)}</span></button>`).join('')}`).join('')}
+      <h4 class="muted small" style="margin:10px 0 2px">Just for fun</h4>
+      ${pickable().filter(([, v]) => v.fun).map(([k, v]) => `<button class="rs-choice" data-rs="${k}"><b>${esc(v.name)}</b><span>${esc(v.blurb)}</span></button>`).join('')}</div>`;
+  w.body.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = () => call(socket, 'settings:update', { ruleset: b.dataset.rs, ...(b.dataset.setting ? { setting: b.dataset.setting } : {}) }).then(() => w.close(), (e) => toast(e.message, true))));
 }
 
 // quick rolls that suit the ruleset, in the Dice tab
@@ -526,6 +557,12 @@ const MACROS = {
   traveller: [['2D', '2d6'], ['Boon', '3d6kh2'], ['Bane', '3d6kl2']],
   cpr: [['d10 check', '1d10cp']],
   swade: [['d6 + Wild', 'sw6'], ['d8 + Wild', 'sw8'], ['d10 + Wild', 'sw10']],
+  fate: [['4dF', '4df'], ['4dF +2', '4df+2'], ['4dF +4', '4df+4']],
+  yze: [['3 dice', '3d6s6'], ['4 dice', '4d6s6'], ['5 dice', '5d6s6'], ['6 dice', '6d6s6']],
+  '2d20': [['2d20 ≤10', '2d20u10'], ['2d20 ≤12', '2d20u12'], ['3d20 ≤12', '3d20u12'], ['4 challenge', '4cd'], ['6 challenge', '6cd']],
+  lasers: [['1d6', '1d6'], ['2d6', '2d6'], ['3d6', '3d6']],
+  honeyheist: [['d6', '1d6']],
+  risus: [['2d6', '2d6'], ['3d6', '3d6'], ['4d6', '4d6']],
 };
 function renderMacros() {
   const box = $('#quick-macros');

@@ -979,3 +979,17 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .gp-add input[type="number"] { width: 52px; }
 .gp-notes { white-space: pre-wrap; font: 12px/1.45 inherit; font-family: inherit; background: var(--bg-2); border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow: auto; }
 .armed { color: #fff !important; background: #a8322e !important; }
+.rs-choice.rs-setting { margin-left: 18px; padding: 6px 12px; }
+/* 2d20 Momentum and Threat (pools.js) */
+.pools { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; gap: 6px; }
+.stage.has-scenebar .pools { top: 58px; }
+.stage.has-scenebar-collapsed .pools { top: 44px; }
+.pools .pool { display: flex; align-items: center; gap: 6px; background: #18181bdd; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px; font-size: 12px; }
+.pools .pool b { font-size: 18px; min-width: 1.2em; text-align: center; }
+.pools .momentum b { color: var(--green); }
+.pools .threat b { color: var(--red); }
+.pools .pips { display: flex; gap: 2px; }
+.pools .pips i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--green); }
+.pools .pips i.on { background: var(--green); }
+.pools button { background: var(--bg-2); border: 1px solid var(--line-2); color: var(--text); border-radius: 6px; width: 22px; height: 22px; cursor: pointer; padding: 0; }
+.die.fatedie, .die.chdie { min-width: 1.6em; text-align: center; }

@@ -484,7 +484,101 @@ function generic(base, rnd) {
   return { data: d, log: [`3d6 each: ${Object.entries(st).map(([k, v]) => `${k} ${v}`).join(' · ')} · HP ${d.hpMax}`, `${concept} · ${d.fields[4].value} · ${d.fields[5].value}`] };
 }
 
-export const GENERATORS = { dnd5e, coc7, traveller, tftl, cpr: cyberpunk, swade: savage, generic };
+// ======================================================================
+// Fate: a high concept, trouble and aspect from short lists; the skill pyramid (or approach spread) at random
+// ======================================================================
+const FATE_CONCEPTS = ['Disgraced Duellist Looking for Redemption', 'Cheerful Smuggler with a Fast Ship', 'Wizard for Hire, Reasonable Rates', 'Retired Spy Who Can\'t Stay Retired', 'Last Heir of a Ruined House', 'Street Doctor with Steady Hands', 'Monster Hunter Out of Silver', 'Inventor Ahead of Her Time'];
+const FATE_TROUBLES = ['Can\'t Say No to a Wager', 'The Family Wants Me Back', 'Owes the Wrong People', 'My Temper Gets the Better of Me', 'Hunted by an Old Partner', 'Too Proud to Ask for Help', 'Always Takes the Bait', 'Haunted by What I Did'];
+const FATE_ASPECTS = ['Never Leave Anyone Behind', 'I Know a Guy', 'Lucky Coat', 'Sharp Eyes, Sharper Tongue', 'Friends in Low Places', 'Stubborn as a Mule', 'The Old Wound Aches', 'Seen It All Before', 'Quick Hands', 'A Map Nobody Else Has'];
+function fate(base, rnd) {
+  const d = structuredClone(base);
+  d.name = fullName(rnd, pick(rnd, ['pulp', 'fantasy', 'scifi']));
+  d.highConcept = pick(rnd, FATE_CONCEPTS); d.trouble = pick(rnd, FATE_TROUBLES);
+  d.aspects = [...pickN(rnd, FATE_ASPECTS, 2), ''];
+  if (d.mode === 'fae') {
+    const levels = [3, 2, 2, 1, 1, 0];
+    const order = pickN(rnd, d.approaches.map((a) => a.name), d.approaches.length);
+    d.approaches = d.approaches.map((a) => ({ ...a, level: levels[order.indexOf(a.name)] ?? 0 }));
+    return { data: d, log: [`${d.highConcept} · Trouble: ${d.trouble}`, `Approaches: ${d.approaches.map((a) => `${a.name} +${a.level}`).join(', ')}`] };
+  }
+  const levels = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];
+  const order = pickN(rnd, d.skills.map((x) => x.name), levels.length);
+  d.skills = d.skills.map((x) => ({ ...x, level: levels[order.indexOf(x.name)] ?? 0 }));
+  const top = d.skills.filter((x) => x.level).sort((a, b) => b.level - a.level);
+  return { data: d, log: [`${d.highConcept} · Trouble: ${d.trouble}`, `Skills: ${top.map((x) => `${x.name} +${x.level}`).join(', ')}`] };
+}
+
+// ======================================================================
+// Year Zero: points spread over attributes (2–5) and skills (0–3), a concept and a bit of gear
+// ======================================================================
+const YZE_CONCEPTS = ['Hunter', 'Scholar', 'Soldier', 'Healer', 'Thief', 'Drifter', 'Mechanic', 'Preacher', 'Doctor', 'Occultist', 'Officer', 'Writer'];
+const YZE_GEAR = ['Rope', 'Lantern', 'Hunting rifle', 'Medical bag', 'Notebook', 'Compass', 'Pistol', 'Crowbar', 'Bible', 'Pocket watch', 'Field glasses', 'Flask'];
+function yzeGen(base, rnd) {
+  const d = structuredClone(base);
+  const attrs = Object.keys(d.attrs);
+  for (const a of attrs) d.attrs[a] = 2;
+  spread(rnd, attrs, 6, { cap: (a) => d.attrs[a] >= 5, step: (a) => { d.attrs[a]++; } });
+  for (const s of d.skills) s.level = 0;
+  spread(rnd, d.skills.map((_, i) => i), 10, { cap: (i) => d.skills[i].level >= 3, step: (i) => { d.skills[i].level++; } });
+  d.name = fullName(rnd, d.template === 'vaesen' ? 'twenties' : pick(rnd, ['fantasy', 'eighties']));
+  d.concept = pick(rnd, YZE_CONCEPTS);
+  d.gear = pickN(rnd, YZE_GEAR, 3).map((name) => ({ name, bonus: 1 }));
+  return { data: d, log: [`${d.concept} · ${attrs.map((a) => `${a} ${d.attrs[a]}`).join(' · ')}`, `Skills: ${d.skills.filter((s) => s.level).map((s) => `${s.name} ${s.level}`).join(', ')}`] };
+}
+
+// ======================================================================
+// 2d20: attributes from 7 with points to spend (max 12), skill ranks 0–3 and two focuses
+// ======================================================================
+const D20_CONCEPTS = ['Commando', 'Field medic', 'Codebreaker', 'Pilot', 'Occult scholar', 'Resistance fighter', 'Engineer', 'Spy'];
+const D20_FOCUSES = { Academia: 'Occult', Athletics: 'Climbing', Engineering: 'Explosives', Fighting: 'Rifles', Medicine: 'First aid', Observation: 'Hearing', Persuasion: 'Deception', Resilience: 'Fortitude', Stealth: 'Camouflage', Survival: 'Tracking', Tactics: 'Command', Vehicles: 'Driving' };
+function twod20(base, rnd) {
+  const d = structuredClone(base);
+  const attrs = Object.keys(d.attrs);
+  for (const a of attrs) d.attrs[a] = 7;
+  spread(rnd, attrs, 14, { cap: (a) => d.attrs[a] >= 12, step: (a) => { d.attrs[a]++; } });
+  for (const s of d.skills) { s.level = 0; s.focus = ''; }
+  spread(rnd, d.skills.map((_, i) => i), 12, { cap: (i) => d.skills[i].level >= 3, step: (i) => { d.skills[i].level++; } });
+  for (const s of pickN(rnd, d.skills.filter((x) => x.level >= 2), 2)) s.focus = D20_FOCUSES[s.name] || '';
+  d.name = fullName(rnd, 'twenties');
+  d.concept = pick(rnd, D20_CONCEPTS);
+  d.stressMax = d.attrs.Brawn + (d.skills.find((x) => x.name === 'Resilience')?.level || 0);
+  return { data: d, log: [`${d.concept} · ${attrs.map((a) => `${a} ${d.attrs[a]}`).join(' · ')}`, `Skills: ${d.skills.filter((s) => s.level).map((s) => `${s.name} ${s.level}${s.focus ? ` (${s.focus})` : ''}`).join(', ')}`] };
+}
+
+// ======================================================================
+// The fun ones
+// ======================================================================
+const LF_STYLES = ['Alien', 'Android', 'Dangerous', 'Heroic', 'Hot-shot', 'Intrepid', 'Savvy'];
+const LF_ROLES = ['Doctor', 'Envoy', 'Engineer', 'Explorer', 'Pilot', 'Scientist', 'Soldier'];
+const LF_GOALS = ['Become captain', 'Meet new aliens', 'Shoot bad guys', 'Find new worlds', 'Solve weird space mysteries', 'Prove yourself', 'Keep being awesome'];
+function lasers(base, rnd) {
+  const d = structuredClone(base);
+  d.name = fullName(rnd, 'scifi'); d.style = pick(rnd, LF_STYLES); d.role = pick(rnd, LF_ROLES); d.goal = pick(rnd, LF_GOALS);
+  d.number = 1 + rnd(4);
+  return { data: d, log: [`${d.style} ${d.role} · number ${d.number} · ${d.goal}`] };
+}
+const HH_DESC = ['Rookie', 'Washed-up', 'Retired', 'Unhinged', 'Slick', 'Incompetent'];
+const HH_KINDS = ['Grizzly', 'Polar', 'Panda', 'Black', 'Sun', 'Honey badger (not a bear, nobody has noticed)'];
+const HH_ROLES = ['Muscle', 'Brains', 'Driver', 'Hacker', 'Thief', 'Face'];
+const HH_HATS = ['Trilby', 'Top hat', 'Beanie', 'Bowler', 'Flower crown', 'Wizard hat', 'Sombrero', 'Fez'];
+function honeyheist(base, rnd) {
+  const d = structuredClone(base);
+  d.name = pick(rnd, ['Barnaby', 'Bruno', 'Clover', 'Duke', 'Grizz', 'Marmalade', 'Nugget', 'Ursula', 'Smokey', 'Pawline']);
+  d.descriptor = pick(rnd, HH_DESC); d.kind = pick(rnd, HH_KINDS); d.role = pick(rnd, HH_ROLES); d.hat = pick(rnd, HH_HATS);
+  d.bear = 3; d.criminal = 3;
+  return { data: d, log: [`${d.descriptor} ${d.kind} bear · ${d.role} · ${d.hat}`] };
+}
+const RISUS_CLICHES = ['Swashbuckling sky pirate', 'Grumpy dwarf blacksmith', 'Vampire accountant', 'Retired superhero', 'Space trucker', 'Haunted librarian', 'Cowboy robot', 'Teenage ninja', 'Disgraced knight', 'Pirate chef', 'Talking cat', 'Over-enthusiastic intern', 'Mad scientist', 'Lounge singer'];
+function risus(base, rnd) {
+  const d = structuredClone(base);
+  d.name = fullName(rnd, pick(rnd, ['fantasy', 'pulp', 'scifi']));
+  const dice = [[4, 3, 3], [4, 4, 2], [3, 3, 3, 1], [4, 2, 2, 2]][rnd(4) - 1];
+  d.cliches = pickN(rnd, RISUS_CLICHES, dice.length).map((name, i) => ({ name, dice: dice[i], lost: 0 }));
+  d.concept = d.cliches[0].name;
+  return { data: d, log: [d.cliches.map((c) => `${c.name} (${c.dice})`).join(', ')] };
+}
+
+export const GENERATORS = { dnd5e, coc7, traveller, tftl, cpr: cyberpunk, swade: savage, generic, fate, yze: yzeGen, '2d20': twod20, lasers, honeyheist, risus };
 
 export function generate(system, blank, rnd = cryptoRnd) {
   const gen = GENERATORS[system] || generic;

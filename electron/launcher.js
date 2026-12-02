@@ -154,7 +154,7 @@ $('findIp').onclick = async () => {
 };
 
 // ---------- campaigns: a card for each, with the screen you last used ----------
-const RULESETS = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', tftl: 'Tales from the Loop', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', generic: 'Generic' };
+const RULESETS = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', tftl: 'Tales from the Loop', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', fate: 'Fate', yze: 'Year Zero', '2d20': '2d20', lasers: 'Lasers & Feelings', honeyheist: 'Honey Heist', risus: 'Risus', generic: 'Generic' };
 function ago(ms) {
   const s = (Date.now() - ms) / 1000;
   if (s < 90) return 'just now';

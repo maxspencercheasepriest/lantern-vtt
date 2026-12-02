@@ -1,5 +1,6 @@
 import { $, esc, store, call, toast, debounce, uploadImage, openWindow, getWindow, allWindows, extButtons, runExt } from './util.js';
 import { SYSTEMS, systemFor } from './systems.js';
+import { SETTINGS } from '../../shared/settings.js';
 import { roll } from './rolls.js';
 import { earnsTick, skillRow } from '/shared/coc.js';
 import { generate } from './chargen.js';
@@ -13,7 +14,7 @@ const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), 
 function setPath(o, p, v) {
   const keys = p.split('.');
   const last = keys.pop();
-  const target = keys.reduce((a, k) => a[k], o);
+  const target = keys.reduce((a, k) => (a[k] ??= {}), o); // e.g. data.setting on a sheet made before the setting
   target[last] = v;
 }
 const canEdit = (s) => store.isGM || s.owner === store.me;
@@ -34,7 +35,7 @@ export function initSheets(s) {
   $('#new-sheet').onclick = async () => {
     const sys = systemFor(sysSel.value);
     try {
-      const { id } = await call(socket, 'sheet:create', { system: sys.id, data: sys.defaults() });
+      const { id } = await call(socket, 'sheet:create', { system: sys.id, data: sys.defaults({ setting: store.settings?.setting }) });
       pendingOpen = id;
     } catch (e) { toast(e.message, true); }
   };
@@ -76,7 +77,7 @@ function openGenerator(systemId) {
   q('.cg-sys').value = SYSTEMS[systemId] ? systemId : 'generic';
   const reroll = () => {
     const sys = systemFor(q('.cg-sys').value);
-    current = { sys, ...generate(sys.id, sys.defaults()) };
+    current = { sys, ...generate(sys.id, sys.defaults({ setting: store.settings?.setting })) };
     q('.cg-name').value = current.data.name;
     q('.cg-log').innerHTML = current.log.map((l) => `<li>${esc(l)}</li>`).join('');
   };
@@ -184,6 +185,23 @@ function saverFor(id) {
   return savers.get(id);
 }
 
+/** The campaign's setting adds a few fields to its system's sheets (kept in data.setting). */
+function settingFields(system, d) {
+  const id = store.settings?.setting;
+  const set = SETTINGS[id];
+  if (!set?.fields || set.system !== system) return '';
+  const v = d.setting || {};
+  const val = (k) => esc(v[k] ?? '');
+  const one = (f) => {
+    const path = `setting.${f.key}`;
+    if (f.type === 'area') return `<label class="f" style="grid-column:1/-1">${esc(f.label)}<textarea data-bind="${path}" rows="2" placeholder="${esc(f.ph || '')}">${val(f.key)}</textarea></label>`;
+    if (f.type === 'track') return `<div class="f">${esc(f.label)}<span class="track">${Array.from({ length: f.max || 5 }, (_, i) =>
+      `<button data-set="${path}:${(+v[f.key] || 0) === i + 1 ? i : i + 1}" class="${(+v[f.key] || 0) > i ? 'on' : ''}">${i + 1}</button>`).join('')}</span></div>`;
+    return `<label class="f">${esc(f.label)}<input data-bind="${path}" ${f.type === 'num' ? 'type="number" min="0"' : ''} value="${val(f.key)}" placeholder="${esc(f.ph || '')}"></label>`;
+  };
+  return `<fieldset><legend>${esc(set.name)}</legend><div class="fields" style="grid-template-columns:1fr 1fr">${set.fields.map(one).join('')}</div></fieldset>`;
+}
+
 function renderSheet(id) {
   const w = getWindow(`sheet:${id}`);
   const sheet = sheetById(id);
@@ -197,6 +215,7 @@ function renderSheet(id) {
   w.body.innerHTML = `
     <div class="sheet ${editable ? '' : 'readonly'}">
       ${sys.render(data)}
+      ${settingFields(sheet.system, data)}
       <div class="sheet-bar">
         ${store.isGM ? `<label class="f">Owner <select data-meta="owner"><option value="">GM only</option>${owners.map((o) => `<option ${o === sheet.owner ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>` : `<span>Owner: <b>${esc(sheet.owner || 'GM')}</b></span>`}
         ${editable ? `<label class="check"><input type="checkbox" data-meta="shared" ${sheet.shared ? 'checked' : ''}> Visible to everyone</label>` : ''}

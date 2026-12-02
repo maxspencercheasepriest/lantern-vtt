@@ -14,7 +14,7 @@ A small, self-hosted virtual tabletop in the spirit of Fantasy Grounds. It has a
 
 - **Map** – upload any image, line up a grid, drag tokens around (they snap), measure distances, ping spots. The GM gets reveal/cover fog tools and hidden tokens.
 - **Dice** – server-side secure rolls, with exploding dice, keep-highest/lowest, Cyberpunk RED crits/fumbles and Savage Worlds wild dice. Rolls can go to everyone or to the GM only.
-- **Rulesets** – pick the game per campaign: **D&D 5e**, **Traveller**, **Call of Cthulhu 7e**, **Tales from the Loop**, **Cyberpunk RED**, **Savage Worlds** or **Generic**. The ruleset sets the character sheets, how initiative works, the dice shortcuts and the built-in rules.
+- **Rulesets** – pick the game per campaign: **D&D 5e**, **Traveller**, **Call of Cthulhu 7e**, **Tales from the Loop**, **Cyberpunk RED**, **Savage Worlds**, **Fate**, **Year Zero**, **2d20** or **Generic**, plus three small fun ones: **Lasers & Feelings**, **Honey Heist** and **Risus**. Some have **settings** on top: Deadlands and Achtung! Cthulhu (Savage Worlds), Achtung! Cthulhu (2d20), Vaesen and Tales from the Loop (Year Zero), Dresden Files (Fate). The ruleset sets the character sheets, how initiative works, the dice shortcuts and the built-in rules.
 - **Character sheets** – one for each ruleset. Every stat, skill and weapon has a roll button. Sheets can be linked to tokens, which then show a health bar.
 - **Combat tracker** – turn order using each game's own initiative, rounds, hit points, conditions that count down, and hidden NPCs. Players see only what they should, and the active token glows on the map.
 - **Story notes** – the GM's adventure prep with read-aloud boxes, tables and links to other notes, PDF pages and rules. Notes stay private until you share or reveal them. Players can keep their own notes too.
@@ -351,7 +351,25 @@ The GM chooses the game when they first open a campaign. The desktop launcher ca
 | Initiative | d20 + DEX | 2D + DEX/INT DM | DEX order | Cards 1–10, lowest first | d10 + REF | Action deck |
 | Built-in rules | Full SRD 5.1 | Quick reference | Quick reference | Quick reference | Quick reference | Quick reference |
 
+| | Fate | Year Zero | 2d20 | Lasers & Feelings | Honey Heist | Risus |
+|---|---|---|---|---|---|---|
+| Rolls | 4dF + skill, the ladder, shifts vs opposition | d6 pool, 6s succeed, pushing | d20s under attribute + skill, focus, complications | d6s under/over your number | d6 at or under Bear or Criminal | Cliché dice, added up |
+| Initiative | Notice (or Quick) order | Cards 1–10, lowest first | Agility order | d6 | d6 | d6 |
+| Built-in rules | Quick reference | Quick reference | Quick reference | Quick reference | Quick reference | Quick reference |
+
 Any sheet type can still be used in any campaign. New sheets just default to the campaign's ruleset.
+
+### Settings
+
+A **setting** sits on top of a game system: pick one in the first-run chooser or under the ruleset in the **Scene** tab. It keeps the system's sheet and dice and adds:
+
+- a few extra fields on the sheet (Deadlands: Grit, fate chips, arcane background; Vaesen: archetype, trauma, dark secret…),
+- its own theme (unless you've picked another),
+- a quick-reference page in **Library ▸ Rules**,
+- its own random tables and NPCs in **Library ▸ Tables / NPCs**, alongside the system's,
+- conditions for the combat tracker.
+
+Vaesen uses a Year Zero sheet with Physique, Precision, Logic and Empathy, and conditions that take dice away. Tales from the Loop keeps its own sheet: picking it under Year Zero switches the campaign to it. **2d20** games show the **Momentum** and **Threat** pools at the top of the map: anyone can change Momentum, only the GM changes Threat.
 
 ### What's built in, and why some systems only get a quick reference
 
@@ -359,6 +377,9 @@ Lantern only bundles rules text whose licence allows it:
 
 - **D&D 5e:** the System Reference Document 5.1 is released by Wizards of the Coast under Creative Commons (CC-BY-4.0). It's all here, with attribution, in `public/rules/dnd5e/`, and you can regenerate it with `scripts/build-srd.js`.
 - **Traveller, Call of Cthulhu and Tales from the Loop:** their books aren't openly licensed. Their publishers have released open *engines*: the Cepheus Engine SRD (OGL), Chaosium's Basic Roleplaying under ORC, and Free League's Year Zero Engine SRD. These come as PDFs. Download them from the publishers and drop them into the **Library**, where they become searchable alongside your own rulebooks.
+- **Fate:** Fate Core and Fate Accelerated are CC-BY, so their skill and approach names are used as they are. The quick reference is still Lantern's own summary.
+- **Year Zero and 2d20:** mechanics and our own words. Vaesen, Deadlands, Achtung! Cthulhu and Dresden Files aren't openly licensed: their names only say which game a campaign is for, and their tables, NPCs and pages are Lantern's own, with no setting text.
+- **Lasers & Feelings, Honey Heist and Risus:** tiny games by John Harper, Grant Howitt and S. John Ross. Lantern implements the mechanics in its own words and credits them.
 - **Cyberpunk RED and Savage Worlds:** there's no openly licensed rules text (Pinnacle's fan licence covers fan-made material, not the rules), so these also get mechanics and a quick reference, and your PDFs go in the Library.
 - **The quick-reference pages:** Lantern's own short summaries of how each game's mechanics work at the table. Mechanics aren't copyrightable, so the dice, sheets and initiative are all implemented for every system.
 
@@ -376,8 +397,8 @@ Open the **Combat** tab.
 
 **Initiative** follows the ruleset:
 - **Rolled** games: players roll their own with the **Roll** button, which works with GoDice, or from the sheet's initiative button. *Start combat* rolls for any NPCs still waiting.
-- **Call of Cthulhu:** uses DEX.
-- **Tales from the Loop and Savage Worlds:** cards are dealt every round. For Savage Worlds, a Joker is announced and the deck is reshuffled after that round.
+- **Call of Cthulhu:** uses DEX. **Fate** uses Notice (or Quick), and **2d20** uses Agility, both typed into the modifier.
+- **Tales from the Loop, Year Zero and Savage Worlds:** cards are dealt every round. For Savage Worlds, a Joker is announced and the deck is reshuffled after that round.
 
 **Running it:**
 - *Next turn* moves on, and a new round is announced in chat. Players can end their own turn.
@@ -718,6 +739,9 @@ Occupations, careers, names and hooks come from short lists written for Lantern,
 | `2d20kh1`, `2d20kl1` | D&D advantage / disadvantage (natural 20s and 1s are flagged) |
 | `d100b1`, `d100p2` | Percentile with 1 bonus die / 2 penalty dice (extra tens dice; Call of Cthulhu) |
 | `5d6s6` | Dice pool: count the dice showing 6 or more (Year Zero / Tales from the Loop) |
+| `4df`, `4df+2` | Fate dice: each shows −, blank or + |
+| `2d20u12f3`, `3d20u11c19` | 2d20: each die at or under 12 is a success, at or under 3 (the focus) two; complications on 20 (or 19–20 with `c19`) |
+| `5cd` | 2d20 challenge dice: 1, 2, 0, 0, then 1 and an Effect on 5 and 6 |
 
 ### What the sheets do for you
 

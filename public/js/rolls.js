@@ -95,8 +95,26 @@ export async function roll(expr, opts = {}) {
 }
 
 // ---------- chat rendering ----------
-function dieChips(d, parentSides, succ) {
+const LADDER = { 8: 'Legendary', 7: 'Epic', 6: 'Fantastic', 5: 'Superb', 4: 'Great', 3: 'Good', 2: 'Fair', 1: 'Average', 0: 'Mediocre', '-1': 'Poor', '-2': 'Terrible' };
+export const ladderName = (n) => `${n >= 0 ? '+' : ''}${n} ${LADDER[Math.max(-2, Math.min(8, n))] || ''}${n > 8 ? '+' : n < -2 ? '−' : ''}`.trim();
+// ---------- chat rendering ----------
+function dieChips(d, parentSides, succ, p = {}) {
   const sides = d.sides || parentSides;
+  if (d.label === 'fate') {
+    const v = d.value;
+    return `<span class="die fatedie ${v > 0 ? 'succ' : v < 0 ? 'nosucc' : ''}" title="Fate die (rolled ${d.chain[0]})">${v > 0 ? '+' : v < 0 ? '−' : '&nbsp;'}</span>`;
+  }
+  if (d.label === 'cd') {
+    const fx = d.chain[0] >= 5;
+    return `<span class="die chdie ${d.value ? 'succ' : 'nosucc'}" title="Challenge die (rolled ${d.chain[0]})${fx ? ': an Effect' : ''}">${d.value}${fx ? '✦' : ''}</span>`;
+  }
+  if (p.under != null) {
+    const cls = ['die', d.hits ? 'succ' : 'nosucc'];
+    if (d.hits === 2) cls.push('max');
+    if (d.comp) cls.push('min');
+    if (!d.kept) cls.push('dropped');
+    return `<span class="${cls.join(' ')}" title="d${sides}: ${d.hits === 2 ? 'two successes (focus)' : d.hits ? 'a success' : 'no success'}${d.comp ? ', a complication' : ''}">${d.value}</span>`;
+  }
   if (d.label === 'tens' || d.label === 'units') {
     const shown = d.label === 'tens' ? String(d.chain[0]).padStart(2, '0') : d.chain[0];
     return `<span class="die ${d.kept ? '' : 'dropped'}" title="${d.label} die">${shown}</span>`;
@@ -124,7 +142,7 @@ export function renderRollCard(m) {
     if (p.type === 'num') pieces.push(`<span>${esc(p.value)}</span>`);
     else (p.dice || []).forEach((d, k) => {
       if (k) pieces.push('<span class="op">·</span>');
-      pieces.push(dieChips(d, p.sides, p.succ));
+      pieces.push(dieChips(d, p.sides, p.succ, p));
     });
   });
 
@@ -132,6 +150,11 @@ export function renderRollCard(m) {
   const pool = r.mode === 'successes';
   const hasPct = (r.parts || []).some((p) => p.type === 'pct');
   if (hasPct) { flags.delete('crit'); flags.delete('fumble'); } // shown as success levels instead
+  const comps = (r.parts || []).reduce((a, p) => a + (+p.complications || 0), 0);
+  if (comps) { flags.delete('complication'); extras.push(`<span class="flag bad">${comps > 1 ? `${comps} complications` : 'Complication'}</span>`); }
+  if ((r.parts || []).some((p) => p.under != null)) flags.delete('crit'); // focus hits are shown on the dice
+  const effects = (r.parts || []).reduce((a, p) => a + (+p.effects || 0), 0);
+  if (effects) { flags.delete('effect'); extras.push(`<span class="flag neutral" title="Challenge dice showing an Effect">${effects} Effect${effects > 1 ? 's' : ''}</span>`); }
   const flagLabels = {
     pushed: ['Pushed', 'neutral'],
     crit: ['Crit!', ''], fumble: ['Fumble', 'bad'], ace: ['Ace!', 'neutral'],
@@ -167,6 +190,29 @@ export function renderRollCard(m) {
     } else if (check.type === 'succ') {
       const ok = t >= check.target;
       extras.push(`<span class="flag ${ok ? '' : 'bad'}">${ok ? (t > check.target ? `Success · ${t - check.target} extra` : 'Success') : 'Failure'}</span>`);
+    } else if (check.type === 'ladder') {
+      // Fate: the result on the ladder, and shifts against the opposition
+      const shifts = t - check.target;
+      extras.push(`<span class="flag neutral">${esc(ladderName(t))}</span>`);
+      extras.push(`<span class="flag ${shifts >= 0 ? '' : 'bad'}">${shifts >= 3 ? `Succeed with style · ${shifts} shifts` : shifts > 0 ? `Succeed · ${shifts} shift${shifts > 1 ? 's' : ''}` : shifts === 0 ? 'Tie' : `Fail by ${-shifts}`}</span>`);
+      if (shifts >= 3) cardCls = 'crit';
+    } else if (check.type === 'lf') {
+      // Lasers & Feelings: each die under your number (lasers) or over it (feelings) counts; your number exactly is insight
+      const dice = (r.parts || []).flatMap((p) => p.dice || []).map((d) => d.value);
+      const n = check.target, feel = check.mode === 'feelings';
+      const hits = dice.filter((v) => (feel ? v > n : v < n)).length;
+      const insight = dice.filter((v) => v === n).length;
+      extras.push(`<span class="flag ${hits ? '' : 'bad'}">${['Failure', 'Success, with a complication', 'Success', 'Critical success'][Math.min(3, hits)]}</span>`);
+      if (insight) extras.push(`<span class="flag neutral" title="You rolled your number exactly">✦ Insight${insight > 1 ? ` ×${insight}` : ''}: ask the GM a question</span>`);
+      if (hits >= 3) cardCls = 'crit';
+    } else if (check.type === 'tn') {
+      extras.push(t >= check.target ? `<span class="flag">Makes ${check.target}</span>` : `<span class="flag bad">Short of ${check.target}</span>`);
+    } else if (check.type === 'd20') {
+      // 2d20: successes against the difficulty; each one over is Momentum
+      const ok = t >= check.target, spare = t - check.target;
+      extras.push(`<span class="flag ${ok ? '' : 'bad'}">${ok ? `Success${spare > 0 ? ` · ${spare} Momentum` : ''}` : 'Failure'}</span><span class="muted small">difficulty ${check.target}</span>`);
+    } else if (check.type === 'under') {
+      extras.push(t <= check.target ? `<span class="flag">Success (${check.target} or under)</span>` : `<span class="flag bad">Failure (needed ${check.target} or under)</span>`);
     } else if (check.type === 'dc') {
       extras.push(t >= check.target ? `<span class="flag">Beats DC ${check.target}</span>` : `<span class="flag bad">Misses DC ${check.target}</span>`);
     } else if (check.type === 'beat') {

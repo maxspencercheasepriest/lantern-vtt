@@ -28,13 +28,14 @@ import { unpackModule } from './modulefile.js';
 import { cleanDiceStyle, FINISHES, materialsIn, cleanDiceSets } from './shared/dicestyle.js';
 import { cleanTokenLib } from './shared/tokenstyle.js';
 import { okTheme } from './shared/themes.js';
+import { SETTINGS, okSetting } from './shared/settings.js';
 import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
 import { cleanOutcome, pluginRuleset, isPluginRuleset, keyOfRuleset } from './shared/plugin.js';
 import { cleanTable, rollTable, finder, TABLE_LIMITS } from './shared/gmtables.js';
 import { NPC_LIMITS } from './shared/npcsheet.js';
-import { builtinTables, builtinTable } from './shared/gmlib/index.js';
+import { builtinTables, builtinTable, campaignPack } from './shared/gmlib/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
@@ -2043,6 +2044,9 @@ export function startServer(opts = {}) {
 
     // ----- campaign settings -----
     socket.on('settings:update', gmOnly((p, ack) => {
+      // a setting that is really its own ruleset (Tales from the Loop under Year Zero) picks that ruleset
+      if (typeof p.setting === 'string' && SETTINGS[p.setting]?.ruleset) { p = { ...p, ruleset: SETTINGS[p.setting].ruleset, setting: null }; }
+      const prevSetting = room.settings.setting;
       if ('ruleset' in p) {
         if (!RULESETS[p.ruleset]) throw new Error('Unknown ruleset');
         if (isPluginRuleset(p.ruleset) && !pluginsOf(room).includes(keyOfRuleset(p.ruleset))) throw new Error('Turn that plugin on for this campaign first (Library ▸ Plugins)');
@@ -2063,12 +2067,41 @@ export function startServer(opts = {}) {
         sortEntries(room.combat, p.ruleset);
         sendCombat(room);
         sendProps(room); // some props belong to one game
+        if (room.settings.setting && !okSetting(p.ruleset, room.settings.setting)) {
+          if (room.settings.theme === SETTINGS[room.settings.setting]?.theme && !('setting' in p)) delete room.settings.theme;
+          delete room.settings.setting;
+        }
+      }
+      // a setting on top of the game system (Deadlands on Savage Worlds…): extra sheet fields, theme, tables
+      if ('setting' in p) {
+        if (!p.setting) delete room.settings.setting;
+        else if (!okSetting(room.settings.ruleset, p.setting)) throw new Error('That setting isn’t for this campaign’s game');
+        else {
+          const old = prevSetting;
+          room.settings.setting = p.setting;
+          // the setting's theme, unless the GM picked their own (one that isn't the last setting's)
+          const own = room.settings.theme && room.settings.theme !== SETTINGS[old]?.theme;
+          if (old !== p.setting && !('theme' in p) && !own && SETTINGS[p.setting].theme) room.settings.theme = SETTINGS[p.setting].theme;
+        }
       }
       // round one table, only the GM's device plays the sound (players away from it can still opt in)
       if ('soundOn' in p) room.settings.soundOn = p.soundOn === 'gm' ? 'gm' : 'all';
       // the game's theme: artwork round the map, on the campaign page (and the matching dice in the Dice tab)
       if ('theme' in p) { const t = okTheme(p.theme); if (t === 'none') delete room.settings.theme; else room.settings.theme = t; }
       sendSettings(room); save(room); ok(ack);
+    }));
+
+    // ----- 2d20's Momentum (the players', up to 6) and Threat (the GM's), shown to everyone -----
+    socket.on('pools:set', guard((p, ack) => {
+      const pools = { momentum: 0, threat: 0, ...(room.settings.pools || {}) };
+      if ('momentum' in p) pools.momentum = num(p.momentum, pools.momentum, 0, 6);
+      if ('threat' in p) {
+        if (!me().isGM) throw new Error('Only the GM changes Threat');
+        pools.threat = num(p.threat, pools.threat, 0, 99);
+      }
+      pools.momentum = Math.round(pools.momentum); pools.threat = Math.round(pools.threat);
+      room.settings.pools = pools;
+      sendSettings(room); save(room); ok(ack, pools);
     }));
 
     // ----- combat tracker -----
@@ -2456,7 +2489,7 @@ export function startServer(opts = {}) {
       const own = room.tables;
       const t = own.find((x) => x.id === p.id) || builtinTable(str(p.id, 80));
       if (!t) throw new Error('No such table');
-      const find = finder(own, builtinTables(t.system === 'any' ? room.settings.ruleset : t.system), builtinTables(room.settings.ruleset));
+      const find = finder(own, builtinTables(t.system === 'any' ? campaignPack(room.settings) : t.system), builtinTables(campaignPack(room.settings)));
       const r = await rollTable(t, { roll: secureRoll, find });
       const nested = r.steps.length ? `\n${r.steps.map((x) => `  ${x.name} (${x.die} → ${x.total}): ${x.text}`).join('\n')}` : '';
       postMessage(room, {
@@ -2489,8 +2522,9 @@ export function startServer(opts = {}) {
     if (!m || typeof m !== 'object') return {};
     const out = {};
     if (m.check && typeof m.check === 'object') {
-      const type = ['effect', 'raises', 'beat', 'pct', 'succ', 'dc'].includes(m.check.type) ? m.check.type : null;
+      const type = ['effect', 'raises', 'beat', 'pct', 'succ', 'dc', 'ladder', 'lf', 'under', 'tn', 'd20'].includes(m.check.type) ? m.check.type : null;
       if (type) out.check = { type, target: num(m.check.target, 8, -100, 1000) };
+      if (type === 'lf') out.check.mode = m.check.mode === 'feelings' ? 'feelings' : 'lasers';
       if (type === 'pct' && ['regular', 'hard', 'extreme'].includes(m.check.need)) out.check.need = m.check.need;
     }
     if (m.cprDamage) out.cprDamage = true;

@@ -8,27 +8,10 @@
 //   data-set="path:value"    set a value (tracks like wounds)
 import { esc } from './util.js';
 import { canTick } from '../../shared/coc.js'; // /shared/coc.js in the browser; the repo's shared/ in Node tests
-import { serverUrl } from './net.js';
 
-// ---------- html helpers ----------
-const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-const inp = (d, path, attrs = '') => `<input data-bind="${path}" value="${esc(get(d, path) ?? '')}" ${attrs}>`;
-const numInp = (d, path, attrs = '') => inp(d, path, `type="number" ${attrs}`);
-const area = (d, path, rows = 3, ph = '') => `<textarea data-bind="${path}" rows="${rows}" placeholder="${esc(ph)}">${esc(get(d, path) ?? '')}</textarea>`;
-const sel = (d, path, options) => `<select data-bind="${path}">${options.map((o) => {
-  const [v, label] = Array.isArray(o) ? o : [o, o];
-  return `<option value="${esc(v)}" ${String(get(d, path)) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
-}).join('')}</select>`;
-const field = (label, html) => `<label class="f">${esc(label)}${html}</label>`;
-const rollBtn = (roll, text = 'Roll', title = '') => `<button class="rollbtn" data-roll="${esc(roll)}" title="${esc(title)}">${esc(text)}</button>`;
-const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
-const portrait = (d) => `<div class="portrait" data-portrait style="${d.portrait ? `background-image:url('${esc(serverUrl(d.portrait))}')` : ''}">${d.portrait ? '' : 'Add<br>portrait'}</div>`;
-
-/** Build "2d6+1-2" from base dice and modifiers, skipping zeros. */
-export function expr(dice, ...mods) {
-  const total = mods.reduce((a, m) => a + (Number(m) || 0), 0);
-  return total ? `${dice}${signed(total)}` : dice;
-}
+import { get, inp, numInp, area, sel, field, rollBtn, signed, portrait, expr } from './sheetkit.js';
+export { expr };
+import { MORE_SYSTEMS } from './systems-more.js';
 
 // ======================================================================
 // Traveller (Mongoose 2e)
@@ -837,7 +820,7 @@ cyberpunk.initMod = (d) => +d.stats.REF || 0;
 savage.initMod = () => 0;
 generic.initMod = () => 0;
 
-export const SYSTEMS = { dnd5e, traveller, coc7, tftl, cpr: cyberpunk, swade: savage, generic };
+export const SYSTEMS = { dnd5e, traveller, coc7, tftl, cpr: cyberpunk, swade: savage, generic, ...MORE_SYSTEMS };
 export const systemFor = (id) => SYSTEMS[id] || generic;
 /** A game plugin's sheet (plugins.js builds it from the plugin's description). */
 export function registerSystem(id, sys) { SYSTEMS[id] = sys; }

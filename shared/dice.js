@@ -9,6 +9,10 @@
 //   d100b1     percentile + 1 bonus die (Call of Cthulhu: extra tens die, keep the lowest)
 //   d100p2     percentile + 2 penalty dice (keep the highest tens die)
 //   5d6s6      dice pool counting successes (each die showing 6+ is one success; Year Zero)
+//   4df        Fate dice (each d6: 1–2 = −1, 3–4 = 0, 5–6 = +1)
+//   2d20u12f3  2d20: each die at or under 12 is a success, at or under 3 (the focus) is two; a 20 is a complication
+//   2d20u12c19 …complications on 19–20
+//   4cd        2d20 challenge dice (each d6: 1 = 1, 2 = 2, 3–4 = 0, 5–6 = 1 and an Effect)
 //   5          flat modifier
 //
 // evaluate() takes an async roller (sides) => integer, so the same engine works
@@ -34,7 +38,12 @@ export function parse(expr) {
     }
     const rest = src.slice(i);
     let m;
-    if ((m = /^sw(\d+)/.exec(rest))) {
+    if ((m = /^(\d*)(df|cd)/.exec(rest))) {
+      const count = m[1] === '' ? (m[2] === 'df' ? 4 : 1) : +m[1];
+      if (count < 1 || count > MAX_DICE) throw new Error(`Dice count must be 1–${MAX_DICE}`);
+      terms.push({ type: m[2] === 'df' ? 'fate' : 'cd', sign, count });
+      i += m[0].length;
+    } else if ((m = /^sw(\d+)/.exec(rest))) {
       const sides = +m[1];
       checkSides(sides);
       terms.push({ type: 'swade', sign, sides });
@@ -55,12 +64,19 @@ export function parse(expr) {
         if (terms.length > MAX_TERMS) throw new Error('Too many terms');
         continue;
       }
-      const term = { type: 'dice', sign, count, sides, explode: false, cpr: false, keep: null, succ: null };
+      const term = { type: 'dice', sign, count, sides, explode: false, cpr: false, keep: null, succ: null, under: null, focus: null, comp: null };
       // modifiers
       for (;;) {
         const r = src.slice(i);
         let mm;
         if (r[0] === '!') { term.explode = true; i++; }
+        else if ((mm = /^u(\d+)/.exec(r))) { term.under = +mm[1]; i += mm[0].length; }
+        else if ((mm = /^f(\d+)/.exec(r))) { term.focus = +mm[1]; i += mm[0].length; }
+        else if ((mm = /^c(\d+)/.exec(r))) {
+          term.comp = +mm[1];
+          if (term.comp < 1 || term.comp > sides) throw new Error('Complication range out of range');
+          i += mm[0].length;
+        }
         else if ((mm = /^s(\d*)/.exec(r))) {
           const t = mm[1] === '' ? sides : +mm[1];
           if (t < 1 || t > sides) throw new Error('Success threshold out of range');
@@ -76,6 +92,8 @@ export function parse(expr) {
         } else break;
       }
       if (term.cpr && term.sides !== 10) throw new Error('cp only works on d10');
+      if ((term.focus != null || term.comp != null) && term.under == null) throw new Error('f and c need a target: e.g. 2d20u12f3');
+      if (term.under != null && (term.succ || term.explode || term.keep || term.cpr)) throw new Error('A u target can’t be mixed with s, !, k or cp');
       terms.push(term);
     } else if ((m = /^\d+/.exec(rest))) {
       terms.push({ type: 'num', sign, value: +m[0] });
@@ -99,6 +117,7 @@ export function diceNeeded(parsed) {
   for (const t of parsed.terms) {
     if (t.type === 'dice') for (let k = 0; k < t.count; k++) need.push(t.sides);
     if (t.type === 'swade') need.push(t.sides, 6);
+    if (t.type === 'fate' || t.type === 'cd') for (let k = 0; k < t.count; k++) need.push(6);
     if (t.type === 'pct') for (let k = 0; k < 2 + Math.abs(t.bonus); k++) need.push(10);
   }
   return need;
@@ -110,6 +129,9 @@ async function chain(roll, sides, explode) {
   return c;
 }
 const sum = (a) => a.reduce((x, y) => x + y, 0);
+// what a d6 means as a Fate die and as a 2d20 challenge die
+export const FATE_FACE = [0, -1, -1, 0, 0, 1, 1];
+export const CD_FACE = [0, 1, 2, 0, 0, 1, 1];
 
 export async function evaluate(parsed, roll) {
   const parts = [];
@@ -144,6 +166,22 @@ export async function evaluate(parsed, roll) {
     if (t.type === 'num') {
       parts.push({ type: 'num', sign: t.sign, value: t.value });
       total += t.sign * t.value;
+      continue;
+    }
+    if (t.type === 'fate' || t.type === 'cd') {
+      // both are rolled on d6s (so GoDice work) and read through a table
+      const dice = [];
+      let effects = 0;
+      for (let k = 0; k < t.count; k++) {
+        const raw = await roll(6);
+        const value = t.type === 'fate' ? FATE_FACE[raw] : CD_FACE[raw];
+        if (t.type === 'cd' && raw >= 5) effects++;
+        dice.push({ sides: 6, chain: [raw], value, kept: true, label: t.type });
+      }
+      const subtotal = sum(dice.map((d) => d.value));
+      if (effects) flags.add('effect');
+      parts.push({ type: t.type, sign: t.sign, count: t.count, sides: 6, dice, subtotal, ...(t.type === 'cd' ? { effects } : {}) });
+      total += t.sign * subtotal;
       continue;
     }
     if (t.type === 'swade') {
@@ -184,7 +222,25 @@ export async function evaluate(parsed, roll) {
       dice.forEach((d, idx) => { d.kept = keepSet.has(idx); });
     }
     let subtotal;
-    if (t.succ) {
+    if (t.under != null) {
+      // 2d20: each die at or under the target is a success, at or under the focus two; complications at the top
+      pool = true;
+      const comp = t.comp ?? t.sides;
+      let comps = 0;
+      for (const d of dice) {
+        d.hits = d.value <= t.under ? (t.focus != null && d.value <= t.focus ? 2 : 1) : 0;
+        d.success = d.hits > 0;
+        if (d.value >= comp) { d.comp = true; comps++; }
+      }
+      subtotal = sum(dice.map((d) => d.hits));
+      if (comps) flags.add('complication');
+      if (dice.some((d) => d.hits === 2)) flags.add('crit');
+      parts.push({
+        type: 'dice', sign: t.sign, count: t.count, sides: t.sides, under: t.under, focus: t.focus, comp, complications: comps, dice, subtotal,
+      });
+      total += t.sign * subtotal;
+      continue;
+    } else if (t.succ) {
       // dice pool: each kept die at or above the threshold is a success
       pool = true;
       for (const d of dice) d.success = d.kept && d.value >= t.succ;
@@ -227,6 +283,8 @@ export function sanitizeResult(r) {
     source: ['godice', 'manual', 'digital'].includes(d.source) ? d.source : undefined,
     success: d.success === true ? true : undefined,
     pushed: d.pushed === true ? true : undefined,
+    hits: d.hits === 1 || d.hits === 2 ? d.hits : undefined,
+    comp: d.comp === true ? true : undefined,
   });
   return {
     expr: String(r.expr || '').slice(0, 120),
@@ -234,7 +292,9 @@ export function sanitizeResult(r) {
     ...(r.mode === 'successes' ? { mode: 'successes' } : {}),
     flags: (Array.isArray(r.flags) ? r.flags : []).map(String).slice(0, 10),
     parts: parts.map((p) => ({
-      type: ['num', 'dice', 'swade', 'pct'].includes(p.type) ? p.type : 'num',
+      type: ['num', 'dice', 'swade', 'pct', 'fate', 'cd'].includes(p.type) ? p.type : 'num',
+      ...(Number.isFinite(+p.under) && p.under !== null && p.under !== undefined ? { under: +p.under, focus: p.focus == null ? null : +p.focus || 0, comp: +p.comp || 20, complications: +p.complications || 0 } : {}),
+      ...(p.type === 'cd' ? { effects: +p.effects || 0 } : {}),
       bonus: Number(p.bonus) || 0,
       succ: Number(p.succ) || undefined,
       sign: p.sign === -1 ? -1 : 1,

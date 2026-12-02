@@ -10,6 +10,12 @@ export const RULESETS = {
   tftl: { name: 'Tales from the Loop', init: { kind: 'cards10' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
   cpr: { name: 'Cyberpunk RED', init: { kind: 'roll', dice: '1d10' }, grid: { unitsPerSquare: 2, unitName: 'm' } },
   swade: { name: 'Savage Worlds', init: { kind: 'deck' }, grid: { unitsPerSquare: 1, unitName: '"' } },
+  fate: { name: 'Fate', init: { kind: 'stat', stat: 'Notice' }, grid: { unitsPerSquare: 1, unitName: 'zone' } },
+  yze: { name: 'Year Zero', init: { kind: 'cards10' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
+  '2d20': { name: '2d20', init: { kind: 'stat', stat: 'Agility' }, grid: { unitsPerSquare: 1, unitName: 'zone' } },
+  lasers: { name: 'Lasers & Feelings', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
+  honeyheist: { name: 'Honey Heist', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
+  risus: { name: 'Risus', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
 };
 
 const uid = () => crypto.randomBytes(6).toString('hex');
@@ -96,7 +102,8 @@ export function rollInitiative(c, ruleset, rollDie, { only = null, all = false }
     }
   } else if (rs.init.kind === 'stat') {
     // Call of Cthulhu: act in DEX order (readied firearms count +50 — set that in the entry's modifier)
-    for (const e of targets) { e.init = e.initMod || 0; e.initLabel = null; lines.push(`${e.name}: DEX ${e.init}`); }
+    // (Fate and 2d20 use the same: order by a skill or attribute)
+    for (const e of targets) { e.init = e.initMod || 0; e.initLabel = null; lines.push(`${e.name}: ${rs.init.stat || 'DEX'} ${e.init}`); }
   } else if (rs.init.kind === 'cards10') {
     // Year Zero: everyone draws from cards 1–10, lowest goes first
     const pool = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((v) => !c.entries.some((e) => !targets.includes(e) && e.init === v)));

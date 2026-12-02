@@ -137,6 +137,8 @@ export function valuesFor(kind, sides) {
 
 /** What's printed for a number. */
 export function faceText(kind, sides, v) {
+  if (kind === 'fate') return ['', '−', '−', ' ', ' ', '+', '+'][v] ?? '';
+  if (kind === 'cd') return ['', '1', '2', ' ', ' ', '1✦', '1✦'][v] ?? '';
   if (kind === 'tens') return v === 0 ? '00' : String(v);
   if (sides === 10) return String(v % 10);
   return String(v);
@@ -153,7 +155,9 @@ export function diceForResult(result, max = 14) {
       if (out.length >= max) return out;
       const first = Array.isArray(d.chain) && d.chain.length ? d.chain[0] : d.value;
       const kept = d.kept !== false;
-      if (p.type === 'pct') {
+      if (p.type === 'fate' || p.type === 'cd') {
+        out.push({ sides: 6, kind: p.type, value: first, kept });
+      } else if (p.type === 'pct') {
         out.push({ sides: 10, kind: d.label === 'tens' ? 'tens' : 'units', value: first, kept });
       } else if (d.sides === 100) {
         const v = first === 100 ? 0 : first;

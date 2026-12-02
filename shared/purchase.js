@@ -15,6 +15,12 @@ const SHOPS = {
   coc7: { money: null, currency: '', gear: 'gear', weapons: null },
   swade: { money: null, currency: '', gear: 'gear', weapons: null },
   tftl: { money: null, currency: '', gear: 'items', weapons: null },
+  fate: { money: null, currency: '', gear: 'extras', weapons: null },
+  yze: { money: null, currency: '', gear: 'gear', weapons: null },
+  '2d20': { money: null, currency: '', gear: 'gear', weapons: null },
+  lasers: { money: null, currency: '', gear: 'notes', weapons: null },
+  honeyheist: { money: null, currency: '', gear: 'notes', weapons: null },
+  risus: { money: null, currency: '', gear: 'notes', weapons: null },
   generic: { money: null, currency: '', gear: 'notes', weapons: null },
 };
 

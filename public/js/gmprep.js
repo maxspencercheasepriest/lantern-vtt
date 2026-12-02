@@ -9,7 +9,8 @@ import { loadCat, openEntry } from './rules.js';
 import { cardFacts } from '../../shared/cards.js';
 import { parseRows, rowsToText, tableDie, rollTable, finder } from '../../shared/gmtables.js';
 import { mergeSheet, monsterSheet, rollHitDice } from '../../shared/npcsheet.js';
-import { GM_SYSTEMS, packFor, builtinTables, builtinNpcs } from '../../shared/gmlib/index.js';
+import { GM_SYSTEMS, builtinTables, builtinNpcs, campaignPack, sheetSystemOf } from '../../shared/gmlib/index.js';
+import { SETTINGS } from '../../shared/settings.js';
 
 let socket;
 let own = { tables: [], npcs: [] };
@@ -18,8 +19,8 @@ const query = { tables: '', npcs: '' };
 const opened = { tables: new Set(), npcs: new Set() };
 let srd = null; // D&D SRD creatures, loaded when first needed
 
-const sysName = (s) => SYSTEMS[s]?.name || s;
-const systemOf = (kind) => pick[kind] || packFor(store.settings?.ruleset);
+const sysName = (s) => (SETTINGS[s] && !SETTINGS[s].ruleset ? `${SETTINGS[s].name} (setting)` : SYSTEMS[s]?.name || s);
+const systemOf = (kind) => pick[kind] || campaignPack(store.settings);
 const showRolls = () => localStorage.getItem('lantern.tableShow') === '1';
 const randomRoll = (sides) => 1 + Math.floor(Math.random() * sides);
 
@@ -33,7 +34,7 @@ export function initGmPrep(s) {
   for (const kind of ['tables', 'npcs']) {
     const sel = $(`#${kind}-system`);
     sel.innerHTML = GM_SYSTEMS.map((k) => `<option value="${k}">${esc(sysName(k))}</option>`).join('');
-    sel.onchange = () => { pick[kind] = sel.value === packFor(store.settings?.ruleset) ? null : sel.value; kind === 'tables' ? renderTables() : renderNpcs(); };
+    sel.onchange = () => { pick[kind] = sel.value === campaignPack(store.settings) ? null : sel.value; kind === 'tables' ? renderTables() : renderNpcs(); };
     $(`#${kind}-q`).oninput = (e) => { query[kind] = e.target.value.trim().toLowerCase(); kind === 'tables' ? renderTables() : renderNpcs(); };
   }
   const show = $('#tables-show');
@@ -75,7 +76,7 @@ function armDelete(btn, run) {
 
 // ---------- tables ----------
 const tablesFor = (sys) => builtinTables(sys);
-const findAny = (sys) => finder(own.tables, tablesFor(sys), tablesFor(store.settings?.ruleset));
+const findAny = (sys) => finder(own.tables, tablesFor(sys), tablesFor(campaignPack(store.settings)));
 const tableById = (id) => own.tables.find((t) => t.id === id) || tablesFor(systemOf('tables')).find((t) => t.id === id);
 const matchT = (t) => !query.tables || `${t.name} ${t.group} ${t.rows.map((r) => r.text).join(' ')}`.toLowerCase().includes(query.tables);
 
@@ -128,7 +129,7 @@ function openTable(t) {
   const q = (s) => w.body.querySelector(s);
   q('[data-act="roll"]').onclick = (e) => rollOn(t, e.target);
   q('[data-act="try"]').onclick = async () => {
-    const r = await rollTable(t, { roll: randomRoll, find: findAny(t.system === 'any' ? store.settings?.ruleset : t.system) });
+    const r = await rollTable(t, { roll: randomRoll, find: findAny(t.system === 'any' ? campaignPack(store.settings) : t.system) });
     const box = q('.gp-try');
     box.hidden = false;
     box.innerHTML = `<b>${esc(r.die)} → ${r.total}</b>: ${esc(r.text)}${r.steps.length ? `<div class="muted small">${r.steps.map((x) => `${esc(x.name)} (${esc(x.die)} → ${x.total})`).join(' · ')}</div>` : ''}`;
@@ -137,7 +138,7 @@ function openTable(t) {
   if (mine) armDelete(q('[data-act="delete"]'), () => call(socket, 'tables:delete', { id: t.id }).then(() => w.close()).catch((e) => toast(e.message, true)));
   w.body.querySelectorAll('[data-table]').forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
-    const sub = findAny(t.system === 'any' ? store.settings?.ruleset : t.system)(a.dataset.table);
+    const sub = findAny(t.system === 'any' ? campaignPack(store.settings) : t.system)(a.dataset.table);
     if (sub) openTable(sub); else toast(`There's no table called "${a.dataset.table}"`, true);
   }));
 }
@@ -169,7 +170,7 @@ function editTable(t) {
   q('[data-act="try"]').onclick = async () => {
     const d = read();
     if (!d.rows.length) return toast('Add some results first', true);
-    try { const r = await rollTable(d, { roll: randomRoll, find: findAny(store.settings?.ruleset) }); q('.gp-preview').innerHTML = `<b>${esc(tableDie(d))} → ${r.total}</b>: ${esc(r.text)}`; }
+    try { const r = await rollTable(d, { roll: randomRoll, find: findAny(campaignPack(store.settings)) }); q('.gp-preview').innerHTML = `<b>${esc(tableDie(d))} → ${r.total}</b>: ${esc(r.text)}`; }
     catch (e) { toast(e.message, true); }
   };
   let warned = '';
@@ -224,7 +225,7 @@ async function renderNpcs() {
       ${n.image ? `<img src="${esc(serverUrl(n.image))}" alt="">` : `<span class="gp-dot">${esc((n.name || '?')[0])}</span>`}
       <button class="gp-name" data-act="open" title="${esc(n.about || '')}">${esc(n.name)}<span class="muted small">${esc(n.about || '')}</span></button>
       <button class="btn gp-roll" data-act="add" title="Add a sheet for this NPC to the game (only you see it)">+ Add</button></li>`;
-  const mine = own.npcs.filter((n) => (n.system || 'generic') === sys).map(npcView).filter(matchN);
+  const mine = own.npcs.filter((n) => (n.system || 'generic') === sheetSystemOf(sys)).map(npcView).filter(matchN);
   const built = builtinNpcs(sys).map(npcView).filter((n) => n.data).filter(matchN);
   const sections = [{ key: '_own', title: 'Your NPCs', items: mine.map(row), open: true }];
   for (const [g, list] of byGroup(built)) sections.push({ key: `${sys}:${g}`, title: g, items: list.map(row) });
@@ -261,7 +262,7 @@ async function addToGame(n, count = 1, btn, { rollHp = false } = {}) {
   if (!n.data) return toast('That NPC has no stats yet', true);
   if (btn) btn.disabled = true;
   try {
-    const base = mergeSheet(SYSTEMS[sys].defaults(), n.data);
+    const base = mergeSheet(SYSTEMS[sys].defaults({ setting: store.settings?.setting }), n.data);
     if (n.image && !base.portrait) base.portrait = n.image;
     for (let i = 1; i <= count; i++) {
       const data = structuredClone(base);
@@ -314,7 +315,8 @@ function openNpc(n) {
 
 function editNpc(n) {
   const isNew = !n?.id;
-  const sys0 = n?.system || systemOf('npcs');
+  const sys0 = n?.system || sheetSystemOf(systemOf('npcs'));
+  const SHEET_PACKS = GM_SYSTEMS.filter((k) => SYSTEMS[k]);
   const w = openWindow(`npc-edit:${n?.id || 'new'}`, { title: isNew ? (n ? `Copy of ${n.name}` : 'New NPC') : `Edit ${n.name}`, width: 460, height: 620 });
   let image = n?.image || null;
   const sheets = store.sheets || [];
@@ -322,7 +324,7 @@ function editNpc(n) {
     <div class="gp-form">
       <label>Name <input class="ne-name" maxlength="60" value="${esc(n?.name || '')}" placeholder="e.g. Old Mother Hesk"></label>
       <div class="gp-two">
-        <label>Game <select class="ne-sys">${GM_SYSTEMS.map((k) => `<option value="${k}" ${k === sys0 ? 'selected' : ''}>${esc(sysName(k))}</option>`).join('')}</select></label>
+        <label>Game <select class="ne-sys">${SHEET_PACKS.map((k) => `<option value="${k}" ${k === sys0 ? 'selected' : ''}>${esc(sysName(k))}</option>`).join('')}</select></label>
         <label>Group <input class="ne-group" maxlength="40" value="${esc(n?.group && n?.mine !== false ? n.group : (n?.group || ''))}" placeholder="e.g. Villagers" list="ne-groups"></label>
       </div>
       <datalist id="ne-groups">${[...new Set(own.npcs.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
@@ -356,7 +358,7 @@ function editNpc(n) {
     const v = q('.ne-stats').value;
     if (!v.startsWith('sheet:')) return;
     const s = sheets.find((x) => x.id === v.slice(6));
-    if (s) { q('.ne-sys').value = GM_SYSTEMS.includes(s.system) ? s.system : 'generic'; if (!q('.ne-name').value.trim()) q('.ne-name').value = s.data?.name || ''; if (!image && s.data?.portrait) { image = s.data.portrait; showPic(); } }
+    if (s) { q('.ne-sys').value = SHEET_PACKS.includes(s.system) ? s.system : 'generic'; if (!q('.ne-name').value.trim()) q('.ne-name').value = s.data?.name || ''; if (!image && s.data?.portrait) { image = s.data.portrait; showPic(); } }
   };
   q('[data-act="save"]').onclick = async () => {
     const name = q('.ne-name').value.trim();
@@ -365,7 +367,7 @@ function editNpc(n) {
     let data;
     if (v === 'keep') data = structuredClone(n.data);
     else if (v.startsWith('sheet:')) data = structuredClone(sheets.find((x) => x.id === v.slice(6))?.data || {});
-    else data = SYSTEMS[system].defaults();
+    else data = SYSTEMS[system].defaults({ setting: store.settings?.setting });
     if (v === 'keep' && system !== (n.system || 'generic')) return toast(`These stats are for ${sysName(n.system)}. Pick a blank sheet or a sheet from ${sysName(system)}.`, true);
     data.name = name || data.name;
     delete data.card; delete data.tokenImage;
@@ -373,7 +375,7 @@ function editNpc(n) {
       await call(socket, 'npcs:save', { id: isNew ? null : n.id, npc: { name, system, group: q('.ne-group').value.trim(), about: q('.ne-about').value, image, data } });
       toast(isNew ? 'NPC saved' : 'NPC updated');
       opened.npcs.add('_own');
-      if (system !== systemOf('npcs')) { pick.npcs = system === packFor(store.settings?.ruleset) ? null : system; renderNpcs(); }
+      if (system !== sheetSystemOf(systemOf('npcs'))) { pick.npcs = system === campaignPack(store.settings) ? null : system; renderNpcs(); }
       w.close();
     } catch (e) { toast(e.message, true); }
   };

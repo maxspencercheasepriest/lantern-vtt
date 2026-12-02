@@ -342,7 +342,7 @@ ipcMain.handle('launcher:host', async (e, opts) => {
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(room)) throw new Error('Campaign names: lowercase letters, numbers and dashes');
   if (!(port >= 1024 && port <= 65535)) throw new Error('Port must be between 1024 and 65535');
   const gmPassword = String(opts.gmPassword || '').trim() || crypto.randomBytes(6).toString('base64url');
-  const ruleset = /^[a-z0-9]{2,12}$/.test(opts.ruleset || '') ? opts.ruleset : '';
+  const ruleset = /^[a-z0-9]{2,12}(:[a-z0-9-]{2,20})?$/.test(opts.ruleset || '') ? opts.ruleset : ''; // "swade:deadlands" = a ruleset and a setting
   const shareOnline = !!opts.shareOnline;
   Object.assign(settings, { name, room, port, gmPassword, ruleset, shareOnline, mode: 'host' });
   saveSettings();

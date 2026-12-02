@@ -28,7 +28,7 @@ const SKILL_ATTR = { Athletics: 'Agility', Fighting: 'Agility', Shooting: 'Agili
   Notice: 'Smarts', 'Common Knowledge': 'Smarts', Healing: 'Smarts', Survival: 'Smarts', Occult: 'Smarts', Research: 'Smarts', Repair: 'Smarts', Taunt: 'Smarts', Spellcasting: 'Smarts', Gambling: 'Smarts', Battle: 'Smarts',
   Persuasion: 'Spirit', Intimidation: 'Spirit', Performance: 'Spirit', Faith: 'Spirit' };
 // attrs 'd6 d6 d6 d8 d8' style numbers, skills { Name: die }, weapons [name, damage, ap, range]
-function npc(name, group, about, concept, attrs, skills, weapons, { wild = false, armor = 0, pace = 6, edges = '', notes = '', tough = 0 } = {}) {
+export function npc(name, group, about, concept, attrs, skills, weapons, { wild = false, armor = 0, pace = 6, edges = '', notes = '', tough = 0 } = {}) {
   return { name, group, about, data: {
     name, concept, wildCard: wild, rank: wild ? 'Seasoned' : 'Novice', bennies: wild ? 2 : 0,
     attrs: Object.fromEntries(A.map((k, i) => [k, String(attrs[i])])),

@@ -13,7 +13,7 @@ let editing = false;     // the GM's edit mode for the top of the page
 let writing = null;      // { id? } while writing or editing a session write-up
 const openReplies = new Set();
 
-const RULESET_NAMES = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', tftl: 'Tales from the Loop', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', generic: 'Generic' };
+const RULESET_NAMES = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', tftl: 'Tales from the Loop', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', fate: 'Fate', yze: 'Year Zero', '2d20': '2d20', lasers: 'Lasers & Feelings', honeyheist: 'Honey Heist', risus: 'Risus', generic: 'Generic' };
 const titleOf = (p) => p.title || p.id.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function initCampaign(s) {

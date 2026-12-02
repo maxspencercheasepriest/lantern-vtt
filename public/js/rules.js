@@ -3,6 +3,7 @@ import { $, esc, store, toast, openWindow, call } from './util.js';
 import { renderMarkdown, plainText } from './markdown.js';
 import { REFERENCES, RULESET_INFO } from '/rules/references.js';
 import { roll } from './rolls.js';
+import { SETTINGS } from '../../shared/settings.js';
 
 const DND_CATS = [
   ['rules', 'Rules'], ['conditions', 'Conditions'], ['monsters', 'Monsters'], ['spells', 'Spells'],
@@ -12,10 +13,15 @@ export const categoriesFor = (rs) => (rs === 'dnd5e' ? DND_CATS : REFERENCES[rs]
 
 const cache = new Map(); // `${rs}/${cat}` -> entries
 export async function loadCat(rs, cat) {
-  const key = `${rs}/${cat}`;
+  // the campaign's setting adds its own pages to its system's quick reference
+  const set = SETTINGS[store.settings?.setting]?.system === rs ? store.settings.setting : '';
+  const key = `${rs}/${cat}/${set}`;
   if (cache.has(key)) return cache.get(key);
   let list;
-  if (cat === 'reference') list = (REFERENCES[rs] || []).map((r) => ({ ...r, sub: 'Quick reference' }));
+  if (cat === 'reference') {
+    list = [...(REFERENCES[`set:${set}`] || []).map((r) => ({ ...r, id: `set-${r.id}`, sub: SETTINGS[set].name })),
+      ...(REFERENCES[rs] || []).map((r) => ({ ...r, sub: 'Quick reference' }))];
+  }
   else {
     const res = await fetch(`/rules/${rs}/${cat}.json`);
     if (!res.ok) throw new Error(`Couldn't load ${cat}`);

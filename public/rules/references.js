@@ -189,6 +189,158 @@ Lantern's sheet and the \`sw8\` chat roll do all of this.` },
 
 **Multi-action:** −2 for each extra action in a turn.` },
   ],
+
+  fate: [
+    { id: 'rolls', name: 'Rolling and the ladder', text: `Roll **four Fate dice** (4dF). Each shows **+**, **−** or blank, so the dice give −4 to +4. Add your skill (or approach) and any invokes.
+
+| Rating | Ladder |
+|---|---|
+| +8 | Legendary |
+| +7 | Epic |
+| +6 | Fantastic |
+| +5 | Superb |
+| +4 | Great |
+| +3 | Good |
+| +2 | Fair |
+| +1 | Average |
+| +0 | Mediocre |
+| −1 | Poor |
+| −2 | Terrible |
+
+Compare with the opposition. Each step you beat it by is a **shift**.
+
+- **Fail:** below the opposition.
+- **Tie:** equal. You get it at a minor cost, or a boost.
+- **Succeed:** one or two shifts.
+- **Succeed with style:** three or more shifts.
+
+Lantern's sheet picks the opposition and shows the ladder and shifts on the roll card. In chat, type \`4df+3\`.` },
+    { id: 'actions', name: 'Four actions', text: `- **Overcome:** get past an obstacle.
+- **Create an advantage:** make or discover an aspect, and get a free invoke on it.
+- **Attack:** hurt someone. Shifts become stress.
+- **Defend:** stop an attack or an advantage being created.` },
+    { id: 'aspects', name: 'Aspects and fate points', text: `**Aspects** are short phrases that are true about a character, scene or thing.
+
+- **Invoke** an aspect: spend a fate point for +2 or a re-roll. Free invokes cost nothing. Lantern's **Invokes** box adds +2 each.
+- **Compel** an aspect: the GM offers a fate point to make things complicated. Take it, or pay one to refuse.
+- **Refresh:** fate points go back up to your refresh at the start of a session.` },
+    { id: 'harm', name: 'Stress and consequences', text: `When an attack hits, tick a **stress box** worth up to the shifts, or take a **consequence** (mild absorbs 2, moderate 4, severe 6). Consequences are aspects others can invoke against you. If you can't absorb it, you're **taken out**. You can **concede** before the roll to choose how you leave the fight and gain fate points.
+
+Fate Core and Fate Accelerated are by Evil Hat Productions, released under Creative Commons Attribution 3.0. This page is Lantern's own summary.` },
+  ],
+
+  yze: [
+    { id: 'rolls', name: 'Dice pools', text: `Roll a pool of **d6s**: attribute + skill + gear dice. Every **6** is a success. Usually one success is enough; more give extra effects.
+
+- **Push:** once per roll you may re-roll every die that isn't a 6. Pushing costs something: damage, stress or a condition, as the game says.
+- **Help:** each person helping adds a die.
+- **Modifiers** add or remove dice.
+
+Lantern's sheet works out the pool, and the roll card has a **Push roll** button. In chat, type \`5d6s6\`.` },
+    { id: 'harm', name: 'Damage and conditions', text: `In the plain Year Zero sheet, **damage** comes off an attribute's dice. An attribute at zero means you're **broken**.
+
+The Vaesen-style sheet uses **conditions** instead. Each physical one (Exhausted, Battered, Wounded) is −1 die to Physique and Precision rolls. Each mental one (Angry, Frightened, Hopeless) is −1 die to Logic and Empathy rolls. A character who would take one more is **Broken**.
+
+**Initiative:** everyone draws a card from 1 to 10 each round, lowest first. Lantern's tracker deals them.` },
+  ],
+
+  '2d20': [
+    { id: 'rolls', name: 'Skill tests', text: `Roll **2d20** (up to 5). Your **target** is attribute + skill rank. Each die at or under it is a **success**.
+
+- A **1** is two successes.
+- With a **focus** that fits, any die at or under your skill rank is two successes.
+- A **20** is a **complication**. Some situations widen this to 19–20 or more.
+- The **difficulty** is how many successes you need (0 to 5).
+- **Momentum:** successes beyond the difficulty. They go in the group pool (up to 6).
+
+Lantern's sheet sets the target, focus and complication range. In chat, type \`2d20u12f3\` (target 12, focus 3) or \`3d20u11c19\`.` },
+    { id: 'pools', name: 'Momentum and Threat', text: `**Momentum** is the players' shared pool, up to 6. **Threat** is the GM's. Both show at the top of the table in 2d20 games, and anyone can see them.
+
+- Buy an extra d20: 1, then 2, then 3 Momentum (or add as much to Threat instead).
+- Create an obstacle, ask a question, or add damage with Momentum.
+- The GM spends Threat on reinforcements, complications and enemy actions.` },
+    { id: 'damage', name: 'Damage', text: `Damage is rolled on **challenge dice** (d6s): 1 → 1, 2 → 2, 3 and 4 → 0, 5 and 6 → 1 and an **Effect**. Effects trigger weapon qualities. In chat, type \`4cd\`.
+
+Damage goes on **stress**. A lot of damage in one hit, or running out of stress, causes **harms and injuries**.` },
+  ],
+
+  lasers: [
+    { id: 'rules', name: 'How to play', text: `You have **one number** from 2 to 5. A high number is good at **Lasers** (science, reason, cool action). A low number is good at **Feelings** (rapport, passion, intuition).
+
+Roll **1d6**, plus 1 if you're prepared and 1 if you're an expert (the GM decides). Another player helping adds 1 too.
+
+- **Lasers:** each die **under** your number counts.
+- **Feelings:** each die **over** your number counts.
+- **Exactly your number:** insight. Ask the GM a question and get an honest answer.
+
+None count: it goes wrong. One: you do it, with a complication. Two: you do it. Three: you do it really well.
+
+*Lasers & Feelings* is by John Harper. This is Lantern's own summary.` },
+  ],
+
+  honeyheist: [
+    { id: 'rules', name: 'How to play', text: `You're a bear doing a heist. You have two stats, **Bear** and **Criminal**, that always add up to **6**.
+
+Roll **1d6** when it's risky. At or under the stat, it works.
+
+- **Bear:** strength, senses, climbing, mauling, being a bear.
+- **Criminal:** plans, disguises, lying, technology, passing as a person.
+
+When things go wrong, a point moves between the two stats. Lantern's sheet has buttons for that. A bear that reaches **6 Bear** gives in to the wild. One that reaches **6 Criminal** betrays the crew for the honey. Either way, they're out.
+
+*Honey Heist* is by Grant Howitt. This is Lantern's own summary.` },
+  ],
+
+  risus: [
+    { id: 'rules', name: 'How to play', text: `Characters are a few **clichés** ("Swashbuckling sky pirate"), each rated in dice (1–4 at the start, usually).
+
+Roll a cliché's dice and **add them up**.
+
+| Target | How hard |
+|---|---|
+| 5 | A cinch |
+| 10 | A professional's job |
+| 15 | Heroic |
+| 20 | Amazing |
+| 30 | Ridiculous |
+
+**Combat** is any contest. Both sides roll; the lower total **loses a die** from the cliché they used. Lost dice come back after the fight. Pick clichés that fit the scene, and be funny about it.
+
+*Risus* is by S. John Ross. This is Lantern's own summary.` },
+  ],
+
+  'set:deadlands': [
+    { id: 'setting', name: 'Playing Deadlands', text: `Savage Worlds with a Weird West theme. Your sheet gains **Grit**, **fate chips** (white, red, blue), an **arcane background** and a **worst nightmare**.
+
+- Keep your chip counts on the sheet. Use the chips the way your rulebook says.
+- Fear tests and spellcasting are ordinary trait rolls in Lantern: \`sw8\` and so on.
+- Lantern's tables and NPCs for this setting are our own: outlaws, the restless dead, frontier towns.
+
+For the full setting, add your rulebook PDF to the Library.` },
+  ],
+  'set:achtung-sw': [
+    { id: 'setting', name: 'Playing Achtung! Cthulhu (Savage Worlds)', text: `Savage Worlds in the Second World War, fighting the Mythos in secret. Your sheet gains **service and rank**, **nationality**, a **Dread** track for horrors witnessed, and **forbidden knowledge**.
+
+- Use Dread however your rulebook handles fear and the unspeakable. Lantern only keeps count.
+- The tables and NPCs are our own: blackout towns, occult cells, enemy patrols.
+
+For the full setting, add your rulebook PDF to the Library.` },
+  ],
+  'set:achtung-2d20': [
+    { id: 'setting', name: 'Playing Achtung! Cthulhu (2d20)', text: `The 2d20 rules in the Second World War. Your sheet gains **service and rank**, **nationality**, **archetype** and **forbidden knowledge**. The Momentum and Threat pools are at the top of the table.
+
+For the full setting, add your rulebook PDF to the Library.` },
+  ],
+  'set:vaesen': [
+    { id: 'setting', name: 'Playing Vaesen', text: `Year Zero with the Vaesen-style sheet: **Physique, Precision, Logic** and **Empathy**, twelve skills, and **physical and mental conditions** that take dice away (see Damage and conditions). Your sheet gains archetype, motivation, trauma, dark secret and memento.
+
+For the full setting, add your rulebook PDF to the Library.` },
+  ],
+  'set:dresden': [
+    { id: 'setting', name: 'Playing Dresden Files', text: `Fate Accelerated with a modern urban-magic theme. Your sheet gains a **mantle**, its **conditions** and **powers**. Rename the approaches on the sheet if your game uses different ones.
+
+For the full setting, add your rulebook PDF to the Library.` },
+  ],
 };
 
 export const RULESET_INFO = {
@@ -199,4 +351,10 @@ export const RULESET_INFO = {
   tftl: { name: 'Tales from the Loop', blurb: 'Year Zero dice pools, Conditions, pushing and Trouble.' },
   cpr: { name: 'Cyberpunk RED', blurb: 'd10 + STAT + skill against DV, crits and fumbles, critical injuries.' },
   swade: { name: 'Savage Worlds', blurb: 'Trait and Wild Die, aces, raises, action-deck initiative.' },
+  fate: { name: 'Fate', blurb: 'Fate Core or Accelerated: Fate dice, the ladder, aspects, stress and consequences.' },
+  yze: { name: 'Year Zero', blurb: 'Pools of d6 where sixes succeed, pushing, gear dice. Generic or Vaesen-style sheets.' },
+  '2d20': { name: '2d20', blurb: 'Roll d20s under attribute + skill, focuses, complications, Momentum and Threat.' },
+  lasers: { name: 'Lasers & Feelings', blurb: 'One-page space opera by John Harper: one number, roll under for Lasers, over for Feelings.', fun: true },
+  honeyheist: { name: 'Honey Heist', blurb: 'One-page game by Grant Howitt: you are bears, doing a heist.', fun: true },
+  risus: { name: 'Risus', blurb: 'The anything RPG by S. John Ross: clichés rated in dice, add them up.', fun: true },
 };

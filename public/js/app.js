@@ -13,7 +13,7 @@ import { SETTINGS, settingsFor } from '../../shared/settings.js';
 import { APP, SERVER } from './net.js';
 import { initSounds } from './sounds.js';
 import { initAudio } from './audio.js';
-import { initScenes } from './scenes.js';
+import { initScenes, sceneChoices } from './scenes.js';
 import { initProps, renderPropCard } from './propsui.js';
 import { initPlugins, pluginQuickRolls, renderSection as renderPluginSection, openPluginHelp } from './plugins.js';
 import { initImport } from './importui.js';
@@ -366,7 +366,8 @@ $('#tok-file').onchange = async (e) => {
 // the token designer: a framed token from a picture (the Sheets tab, and Add token for the GM)
 const openTokens = () => openTokenDesigner({
   socket, unlocks: myUnlocks,
-  placeAt: () => { const c = viewCenter(), g = store.scene.map.gridSize; return snapToken({ size: 1 }, c.x - g / 2, c.y - g / 2); },
+  placeAt: (size = 1) => { const c = viewCenter(), g = store.scene.map.gridSize; return snapToken({ size }, c.x - (g * size) / 2, c.y - (g * size) / 2); },
+  scenes: sceneChoices,
 });
 for (const id of ['#token-designer', '#tok-designer']) { const b = $(id); if (b) b.onclick = openTokens; }
 // character cards (Sheets tab)

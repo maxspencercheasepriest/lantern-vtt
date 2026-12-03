@@ -6,8 +6,11 @@
 import { openWindow, call, toast, $, $$, esc, uploadImage, store } from './util.js';
 import { serverUrl } from './net.js';
 import { FINISHES, groupOf } from '/shared/dicestyle.js';
-import { TRIMS, DEFAULT_TOKEN, MAX_TOKENS, cleanTokenDesign, cleanTokenLib, tokenMaterials } from '/shared/tokenstyle.js';
+import { TRIMS, FRAMES, BANNERS, PIP_SPOTS, TOKEN_THEMES, DEFAULT_TOKEN, MAX_TOKENS, cleanTokenDesign, cleanTokenLib, tokenMaterials } from '/shared/tokenstyle.js';
+import { GENRES, findArt, artUrl } from '/shared/tokenart.js';
+import { openStandees } from './standees.js';
 import { paintSwatch } from './dicepaint.js';
+import { drawFrame, drawBanner, drawPip, PIP_ANGLE } from './tokenpaint.js';
 
 const SIZE = 512, R = 254;
 const KEY = 'lantern.tokens';
@@ -117,24 +120,10 @@ export function renderToken(cv, d, photo) {
   g.beginPath(); g.arc(c, c, R - 1.5, 0, Math.PI * 2); g.stroke();
   g.beginPath(); g.arc(c, c, inner, 0, Math.PI * 2); g.stroke();
   g.restore();
-  // the name plate across the bottom of the rim
-  if (d.plate) {
-    const serif = !!FINISHES[d.rim]?.serif;
-    let size = 46;
-    const family = serif ? '"Fraunces", Georgia, serif' : '"IBM Plex Sans", Arial, sans-serif';
-    g.font = `700 ${size}px ${family}`;
-    while (g.measureText(d.plate).width > SIZE * 0.62 && size > 18) { size -= 2; g.font = `700 ${size}px ${family}`; }
-    const w = Math.min(SIZE * 0.86, g.measureText(d.plate).width + size * 1.3), h = size * 1.5, y = c + R * 0.74;
-    g.save();
-    g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 10; g.shadowOffsetY = 3;
-    g.fillStyle = d.plateColor;
-    g.beginPath(); g.roundRect(c - w / 2, y - h / 2, w, h, h * 0.3); g.fill();
-    g.shadowColor = 'transparent';
-    g.strokeStyle = d.c1; g.lineWidth = 4; g.stroke();
-    g.fillStyle = d.plateInk; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(d.plate, c, y + size * 0.04);
-    g.restore();
-  }
+  // the genre frame over the rim, the name banner across the bottom, the status pip
+  drawFrame(g, d, c, R, inner);
+  drawBanner(g, d, d.plate, c, c + R * 0.74, SIZE * 0.86, 46);
+  if (d.pip) { const a = PIP_ANGLE[d.pipAt] ?? PIP_ANGLE.tr; drawPip(g, d, c + Math.cos(a) * R * 0.78, c + Math.sin(a) * R * 0.78, 40); }
 }
 
 // ---------- the designer ----------
@@ -142,9 +131,10 @@ let ctx = null, root = null;
 let design = { ...DEFAULT_TOKEN };
 let editing = null;   // the id of the library token being changed, if any
 let tokens = [], onServer = false;
+let pickedScene = null; // the GM's choice of scene for "Put on the map" (null = the one they're looking at)
 
 /** At the table: the designer in a window, with "Put on the map" for the GM and "Use for my character". */
-export function openTokenDesigner({ socket, unlocks, placeAt }) {
+export function openTokenDesigner({ socket, unlocks, placeAt, scenes }) {
   const w = openWindow('token-designer', { title: 'Token designer', width: 940, height: 720 });
   if (w.existed) return;
   w.el.classList.add('td-window');
@@ -154,11 +144,16 @@ export function openTokenDesigner({ socket, unlocks, placeAt }) {
     loadTokens: async () => { try { return (await call(socket, 'tokens:get', {})).tokens; } catch { return null; } },
     saveTokens: async (list) => (await call(socket, 'tokens:save', { tokens: list })).tokens,
     whereText: (server) => (server ? 'Your tokens go with your login, into any game on this server.' : 'Your tokens are kept in this browser, for any game you play here.'),
+    ...artAccess(),
+    scenes: () => (store.isGM ? scenes?.() : null),
     actions: [
-      { label: 'Put on the map', show: () => store.isGM, run: async (t) => {
-        const at = placeAt?.() || {};
-        await call(socket, 'token:add', { label: t.name, image: t.image, framed: true, color: '#202024', ...at });
-        toast(`${t.name} is on the map`);
+      { label: 'Put on the map', show: () => store.isGM, run: async (t, sceneId) => {
+        const size = t.design?.size || 1;
+        const s = scenes?.();
+        const here = !sceneId || sceneId === s?.current;
+        const where = here ? (placeAt?.(size) || {}) : { sceneId };
+        await call(socket, 'token:add', { label: t.name, image: t.image, framed: true, color: '#202024', size, ...where });
+        toast(here ? `${t.name} is on the map` : `${t.name} is in ${s?.list.find((x) => x.id === sceneId)?.name || 'that scene'}`);
       } },
       { label: 'Use for my character', show: () => (store.sheets || []).some((s) => store.isGM || s.owner === store.me), run: async (t) => {
         const mine = (store.sheets || []).filter((s) => (store.isGM ? true : s.owner === store.me));
@@ -169,6 +164,21 @@ export function openTokenDesigner({ socket, unlocks, placeAt }) {
       } },
     ],
   });
+}
+
+// the server's token art library, for anyone at the table; its admins can add and remove art
+function artAccess() {
+  const ask = async (url, opt = {}) => {
+    const r = await fetch(serverUrl(url), { ...opt, headers: { 'x-upload-token': store.uploadToken } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "That didn't work");
+    return data;
+  };
+  return {
+    loadArt: () => ask('/api/token-art'),
+    addArt: (file, info) => { const fd = new FormData(); for (const [k, v] of Object.entries(info)) fd.append(k, v); fd.append('file', file); return ask('/api/token-art', { method: 'POST', body: fd }); },
+    removeArt: (id) => ask(`/api/token-art/${encodeURIComponent(id)}/delete`, { method: 'POST' }),
+  };
 }
 
 function pickSheet(list) {
@@ -197,21 +207,31 @@ export function mountTokenDesigner(el, c) {
         <div class="td-minis" aria-hidden="true"><canvas width="96" height="96"></canvas><canvas width="56" height="56"></canvas><canvas width="34" height="34"></canvas></div>
       </div>
       <div class="td-controls">
+        <div class="td-row td-themes" role="group" aria-label="Genre looks"><b>Look</b>
+          ${Object.entries(TOKEN_THEMES).map(([k, t]) => `<button type="button" class="btn ghost small-btn" data-theme="${k}">${GENRES[k]?.icon || ''} ${esc(t.name)}</button>`).join('')}
+        </div>
         <div class="td-row"><b>Picture</b>
           <label class="btn ghost file small-btn">Choose…<input type="file" accept="image/*" hidden id="td-photo"></label>
+          <button type="button" class="btn ghost small-btn" id="td-art" hidden>Token library…</button>
           <button type="button" class="btn ghost small-btn" id="td-photo-clear" hidden>Remove</button>
         </div>
         <label>Zoom <input type="range" min="0.3" max="4" step="0.01" data-t="zoom"></label>
         <label>Behind the picture <input type="color" data-t="bg"></label>
+        <label>Frame <select data-t="frame">${Object.entries(FRAMES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select></label>
+        <label>Size on the map <select data-t="size"><option value="1">1×1 (medium)</option><option value="2">2×2 (large)</option><option value="3">3×3 (huge)</option></select></label>
         <label class="wide">Rim <select data-t="rim"></select></label>
         <label>Rim colour <input type="color" data-t="c1"></label>
         <label>Second colour <input type="color" data-t="c2"></label>
         <label>Thickness <input type="range" min="0.04" max="0.24" step="0.005" data-t="width"></label>
         <label>Trim <select data-t="trim">${Object.entries(TRIMS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
         <label>Glow <span class="td-row"><input type="checkbox" id="td-glow-on"><input type="color" data-t="glow"></span></label>
-        <label class="wide">Name plate <input data-t="plate" maxlength="24" placeholder="Leave empty for none"></label>
-        <label>Plate <input type="color" data-t="plateColor"></label>
+        <label class="wide">Name banner <input data-t="plate" maxlength="24" placeholder="Leave empty for none"></label>
+        <label>Banner <select data-t="banner">${Object.entries(BANNERS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+        <label>Banner colour <input type="color" data-t="plateColor"></label>
         <label>Letters <input type="color" data-t="plateInk"></label>
+        <label>Status pip <span class="td-row"><input type="checkbox" id="td-pip-on"><input type="color" data-t="pip"></span></label>
+        <label>Pip says <input data-t="pipText" maxlength="2" placeholder="e.g. 1, B"></label>
+        <label>Pip goes <select data-t="pipAt">${Object.entries(PIP_SPOTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
         <form class="td-save wide" autocomplete="off">
           <input id="td-name" maxlength="40" placeholder="Name this token">
           <button class="btn primary small-btn" type="submit" id="td-save">Save to my tokens</button>
@@ -220,7 +240,10 @@ export function mountTokenDesigner(el, c) {
         </form>
       </div>
       <div class="td-lib">
-        <h4>Your tokens</h4>
+        <div class="td-lib-head"><h4>Your tokens</h4>
+          <label class="td-scene" hidden>Put in <select id="td-scene"></select></label>
+          <button type="button" class="btn ghost small-btn" id="td-print" title="Fold-over paper standees of your tokens">🖨 Print standees…</button>
+        </div>
         <div class="td-grid" id="td-grid"></div>
         <p class="muted small" id="td-where"></p>
       </div>
@@ -229,14 +252,29 @@ export function mountTokenDesigner(el, c) {
   for (const x of $$('[data-t]', el)) {
     x.addEventListener(x.type === 'color' || x.type === 'range' || x.tagName === 'INPUT' ? 'input' : 'change', () => {
       const f = x.dataset.t;
-      let v = x.type === 'range' ? Number(x.value) : x.value;
+      let v = x.type === 'range' || f === 'size' ? Number(x.value) : x.value;
       if (f === 'glow' && !$('#td-glow-on', el).checked) return;
+      if (f === 'pip' && !$('#td-pip-on', el).checked) return;
       const next = { ...design, [f]: v };
       if (f === 'rim' && FINISHES[v]?.colors) [next.c1, next.c2] = FINISHES[v].colors; // a material in its own colours
       set(next);
     });
   }
   $('#td-glow-on', el).onchange = (e) => set({ ...design, glow: e.target.checked ? $('[data-t="glow"]', el).value : null });
+  $('#td-pip-on', el).onchange = (e) => set({ ...design, pip: e.target.checked ? $('[data-t="pip"]', el).value : null });
+  $('.td-themes', el).onclick = (e) => {
+    const k = e.target.closest('[data-theme]')?.dataset.theme;
+    if (!k) return;
+    const { name, ...look } = TOKEN_THEMES[k];
+    const lock = ctx.unlocks?.()?.locked || {};
+    if (lock[look.rim]) delete look.rim;
+    set({ ...design, ...look });
+  };
+  const artBtn = $('#td-art', el);
+  artBtn.hidden = !ctx.loadArt;
+  artBtn.onclick = () => openArt();
+  $('#td-print', el).onclick = () => openStandees({ tokens, root, loadImage, swatch });
+  $('#td-scene', el).onchange = (e) => { pickedScene = e.target.value; };
   $('#td-photo', el).onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -273,7 +311,7 @@ export function mountTokenDesigner(el, c) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'delete') { tokens = tokens.filter((x) => x !== t); if (editing === t.id) editing = null; store_(`Deleted ${t.name}`); return; }
     if (act != null && act !== 'edit') {
-      try { await ctx.actions[+act].run(t); } catch (err) { toast(err.message, true); }
+      try { await ctx.actions[+act].run(t, pickedScene); } catch (err) { toast(err.message, true); }
       return;
     }
     editing = t.id;
@@ -305,9 +343,11 @@ function show() {
   for (const x of $$('[data-t]', root)) {
     const f = x.dataset.t;
     if (f === 'glow') x.value = design.glow || '#7fd4ff';
+    else if (f === 'pip') x.value = design.pip || '#2ecc71';
     else x.value = design[f] ?? '';
   }
   $('#td-glow-on', root).checked = !!design.glow;
+  $('#td-pip-on', root).checked = !!design.pip;
   $('#td-photo-clear', root).hidden = !design.photo;
   $('#td-save', root).textContent = editing ? 'Save changes' : 'Save to my tokens';
 }
@@ -372,4 +412,86 @@ function renderLib() {
       <span class="td-card-acts">${acts.map(([a, i]) => `<button type="button" class="btn small-btn" data-act="${i}">${esc(a.label)}</button>`).join('')}<button type="button" class="btn ghost small-btn" data-act="delete" title="Delete">✕</button></span>
     </div>`).join('') : '<p class="muted small">No tokens yet. Choose a picture, pick a rim, and save it.</p>';
   $('#td-where', root).textContent = ctx.whereText?.(onServer) || '';
+  const sc = ctx.scenes?.();
+  const box = $('.td-scene', root);
+  box.hidden = !sc || sc.list.length < 2;
+  if (sc && sc.list.length > 1) {
+    if (!sc.list.some((x) => x.id === pickedScene)) pickedScene = sc.current;
+    $('#td-scene', root).innerHTML = sc.list.map((x) => `<option value="${esc(x.id)}"${x.id === pickedScene ? ' selected' : ''}>${esc(x.name || 'Scene')}${x.id === sc.current ? ' (this one)' : ''}</option>`).join('');
+  }
+}
+
+// ---------- the token art library: pictures the server's admins have added, sorted by genre ----------
+let art = null, artGenre = '', artQ = '', artShown = 120;
+async function openArt() {
+  const box = document.createElement('div');
+  box.className = 'td-art';
+  box.innerHTML = '<p class="muted">Loading the token library…</p>';
+  root.querySelector('.td').append(box);
+  try { art = await ctx.loadArt(); } catch (e) { box.innerHTML = `<p class="error">${esc(e.message)}</p><button type="button" class="btn small-btn" data-close>Close</button>`; box.onclick = (ev) => ev.target.closest('[data-close]') && box.remove(); return; }
+  artShown = 120;
+  renderArt(box);
+  box.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-close]')) { box.remove(); return; }
+    const g = e.target.closest('[data-genre]');
+    if (g) { artGenre = g.dataset.genre; artShown = 120; renderArt(box); return; }
+    if (e.target.closest('[data-more]')) { artShown += 240; renderArt(box); return; }
+    const rm = e.target.closest('[data-remove]');
+    if (rm) {
+      const c = art.collections.find((x) => x.id === rm.dataset.remove);
+      if (!c || rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Sure? Remove'; return; }
+      try { await ctx.removeArt(c.id); art = await ctx.loadArt(); renderArt(box); toast(`Removed ${c.name}`); } catch (er) { toast(er.message, true); }
+      return;
+    }
+    const pick = e.target.closest('[data-art]');
+    if (pick) {
+      const t = art.items.find((x) => x.id === pick.dataset.art);
+      if (!t) return;
+      set({ ...design, photo: artUrl(t), zoom: 1, ox: 0, oy: 0, size: t.size, plate: design.plate || '' });
+      if (!$('#td-name', root).value) $('#td-name', root).value = t.name;
+      box.remove();
+    }
+  });
+  box.addEventListener('input', (e) => { if (e.target.id === 'td-art-q') { artQ = e.target.value; artShown = 120; renderArt(box, true); } });
+  box.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const file = f.querySelector('input[type=file]').files[0];
+    if (!file) { toast('Choose a .zip of token pictures first', true); return; }
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Adding… (big zips take a minute)';
+    try {
+      const r = await ctx.addArt(file, { name: f.name_.value, credit: f.credit.value, link: f.link.value });
+      art = await ctx.loadArt();
+      renderArt(box);
+      toast(`Added ${r.added} pictures${r.skipped ? ` (${r.skipped} skipped)` : ''}`);
+    } catch (er) { toast(er.message, true); btn.disabled = false; btn.textContent = 'Add to the library'; }
+  });
+}
+
+function renderArt(box, listOnly = false) {
+  const items = findArt(art.items, { genre: artGenre, q: artQ });
+  const counts = Object.fromEntries(Object.keys(GENRES).map((g) => [g, art.items.filter((t) => t.genres.includes(g)).length]));
+  const list = items.length
+    ? items.slice(0, artShown).map((t) => `<button type="button" class="td-art-item" data-art="${t.id}" title="${esc(t.name)} (${esc(t.group)}${t.size > 1 ? `, ${t.size}×${t.size}` : ''})"><img loading="lazy" src="${esc(serverUrl(artUrl(t)))}" alt=""><span>${esc(t.name)}</span></button>`).join('')
+      + (items.length > artShown ? `<button type="button" class="btn ghost small-btn td-art-more" data-more>Show more (${items.length - artShown} left)</button>` : '')
+    : `<p class="muted small">${art.items.length ? 'Nothing matches.' : "The library's empty. Lantern doesn't come with token art: the server's admins add their own packs here, as a .zip."}</p>`;
+  if (listOnly && box.querySelector('.td-art-grid')) { box.querySelector('.td-art-grid').innerHTML = list; return; }
+  const credits = art.collections.map((c) => `<li><b>${esc(c.name)}</b>${c.credit ? ` · ${esc(c.credit)}` : ''}${c.link ? ` · <a href="${esc(c.link)}" target="_blank" rel="noopener">${esc(c.link.replace(/^https?:\/\//, ''))}</a>` : ''} <span class="muted small">(${art.items.filter((t) => t.c === c.id).length})</span>${art.canManage ? ` <button type="button" class="btn ghost small-btn" data-remove="${c.id}">Remove</button>` : ''}</li>`).join('');
+  box.innerHTML = `
+    <div class="td-art-head"><h4>Token library</h4><button type="button" class="btn ghost small-btn" data-close>Close</button></div>
+    <div class="td-art-tabs" role="tablist">
+      <button type="button" class="btn small-btn${artGenre ? ' ghost' : ''}" data-genre="">All <span class="muted">${art.items.length}</span></button>
+      ${Object.entries(GENRES).map(([g, v]) => `<button type="button" class="btn small-btn${artGenre === g ? '' : ' ghost'}" data-genre="${g}">${v.icon} ${esc(v.name)} <span class="muted">${counts[g]}</span></button>`).join('')}
+      <input id="td-art-q" type="search" placeholder="Search: ghoul, bandit…" value="${esc(artQ)}">
+    </div>
+    <div class="td-art-grid">${list}</div>
+    ${credits ? `<ul class="td-art-credits small">${credits}</ul>` : ''}
+    ${art.canManage ? `<form class="td-art-add" autocomplete="off"><b>Add token art</b>
+      <span class="muted small">A .zip of token pictures you're allowed to use. They stay on this server, sorted into genres by their folder and file names.</span>
+      <input name="name_" maxlength="60" placeholder="Name, e.g. Forgotten Adventures tokens">
+      <input name="credit" maxlength="200" placeholder="Credit, e.g. Tokens by Forgotten Adventures">
+      <input name="link" maxlength="200" placeholder="Link (optional)">
+      <input type="file" accept=".zip,application/zip">
+      <button class="btn primary small-btn" type="submit">Add to the library</button></form>` : ''}`;
 }

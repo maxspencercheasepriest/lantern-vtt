@@ -1175,3 +1175,50 @@ test('free music: the GM browses the (cached) catalogue and adds a track that ke
     assert.match((await emit(gm, 'audio:free:add', { filename: 'Nope.mp3' })).error, /isn’t in the music list/);
   } finally { gm.close(); pl.close(); }
 });
+
+test('token art library: the GM adds a zip, it is sorted by genre, everyone can use it, the GM can remove it; tokens go into another scene', async () => {
+  const { zipSync } = await import('fflate');
+  const gm = client(), pl = client();
+  try {
+    const gj = await emit(gm, 'join', { room: 'artful', name: 'Flick', gmPassword: 'secret' });
+    const pj = await emit(pl, 'join', { room: 'artful', name: 'Portia' });
+    const png = (n) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, n]);
+    const zip = zipSync({
+      'Pack/Creatures/Undead/Ghoul_A1_Medium_Undead_01.png': png(1),
+      'Pack/Creatures/Mounts/Horse_A1_Large_Beast_01.png': png(2),
+      'Pack/Creatures/Mounts/Horse_Copy.png': png(2),
+      '__MACOSX/Pack/._Ghoul.png': png(3),
+      'Pack/notes.txt': new TextEncoder().encode('hello'),
+    });
+    const up = (token) => { const fd = new FormData(); fd.append('name', 'Test pack'); fd.append('credit', 'Made for the tests'); fd.append('file', new Blob([zip], { type: 'application/zip' }), 'pack.zip'); return fetch(`${URL}/api/token-art`, { method: 'POST', body: fd, headers: { 'x-upload-token': token } }); };
+    assert.equal((await up(pj.uploadToken)).status, 403, 'players cannot add art');
+    const res = await up(gj.uploadToken);
+    assert.equal(res.status, 200);
+    const added = await res.json();
+    assert.equal(added.added, 2, 'the same picture twice is kept once');
+    const list = await (await fetch(`${URL}/api/token-art`, { headers: { 'x-upload-token': pj.uploadToken } })).json();
+    assert.equal(list.canManage, false);
+    assert.equal(list.collections[0].name, 'Test pack');
+    const ghoul = list.items.find((t) => t.name === 'Ghoul');
+    assert.ok(ghoul.genres.includes('cosmic'));
+    assert.equal(list.items.find((t) => t.name === 'Horse').size, 2);
+    assert.equal((await fetch(`${URL}/token-art/${ghoul.file}`)).status, 200);
+    assert.equal((await fetch(`${URL}/token-art/index.json`)).status, 404, 'the index is not served');
+    assert.equal((await fetch(`${URL}/api/token-art`)).status, 401);
+    // removing: players can't, the GM can, and the pictures go
+    assert.equal((await fetch(`${URL}/api/token-art/${added.collection.id}/delete`, { method: 'POST', headers: { 'x-upload-token': pj.uploadToken } })).status, 403);
+    assert.equal((await fetch(`${URL}/api/token-art/${added.collection.id}/delete`, { method: 'POST', headers: { 'x-upload-token': gj.uploadToken } })).status, 200);
+    assert.equal((await (await fetch(`${URL}/api/token-art`, { headers: { 'x-upload-token': gj.uploadToken } })).json()).items.length, 0);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal((await fetch(`${URL}/token-art/${ghoul.file}`)).status, 404);
+    // "Put in" another scene: the token lands in the middle of that scene's map at its size
+    const { id: sceneId } = await emit(gm, 'scene:create', { name: 'Crypt', map: { width: 1000, height: 800, gridSize: 100 } });
+    assert.ok(sceneId, 'a second scene');
+    assert.ok((await emit(gm, 'token:add', { label: 'Ghoul', size: 2, framed: true, sceneId })).id);
+    const crypt = await new Promise((r) => { gm.once('scene', r); emit(gm, 'scene:view', { id: sceneId }); });
+    const tok = crypt.tokens.find((t) => t.label === 'Ghoul');
+    assert.deepEqual([tok.x, tok.y, tok.size, tok.framed], [500, 400, 2, true]);
+    assert.equal(tok.sceneId, undefined, 'the scene id is not kept on the token');
+    assert.equal((await emit(pl, 'token:add', { label: 'x', sceneId })).error, 'GM only');
+  } finally { gm.close(); pl.close(); }
+});

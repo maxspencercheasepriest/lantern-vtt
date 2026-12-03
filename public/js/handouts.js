@@ -75,6 +75,7 @@ function render() {
           <img loading="lazy" src="${esc(serverUrl(h.image))}" alt="">
           <span class="ho-name" title="${esc(h.name)}">${esc(h.name)}${h.shown ? ' <span class="ho-shown" title="Already shown to the players">✓</span>' : ''}</span>
           <button class="btn" data-act="show" title="Show it to everyone: it pops up and stays in the chat">Show</button>
+          <button class="btn ghost" data-act="to" title="Show it to one player only (it pops up on their phone too)">To…</button>
           <button class="iconbtn" data-act="rename" title="Rename">✎</button>
           <button class="iconbtn" data-act="delete" title="Delete (click twice)">✕</button>
         </li>`).join('')}</ul>
@@ -88,6 +89,22 @@ function render() {
       e.target.disabled = true;
       call(socket, 'handout:show', { id: h.id, image: h.image, caption: h.name, width: h.width, height: h.height })
         .then(() => toast(`Shown: ${h.name}`)).catch((er) => toast(er.message, true)).finally(() => { e.target.disabled = false; });
+    };
+    li.querySelector('[data-act="to"]').onclick = (e) => {
+      const players = [...new Set((store.users || []).filter((u) => !u.isGM).map((u) => u.name))];
+      if (!players.length) return toast('No players here yet: they need to be in the game to get it', true);
+      const sel = document.createElement('select');
+      sel.className = 'ho-to';
+      sel.innerHTML = `<option value="">Show to…</option>${players.map((n) => `<option>${esc(n)}</option>`).join('')}`;
+      e.target.replaceWith(sel);
+      sel.focus();
+      sel.onchange = () => {
+        if (!sel.value) return;
+        const who = sel.value;
+        call(socket, 'handout:show', { id: h.id, image: h.image, caption: h.name, width: h.width, height: h.height, to: [who] })
+          .then(() => toast(`Shown to ${who}: ${h.name}`)).catch((er) => toast(er.message, true)).finally(render);
+      };
+      sel.onblur = () => setTimeout(() => { if (sel.isConnected) render(); }, 200);
     };
     li.querySelector('[data-act="rename"]').onclick = () => {
       const span = li.querySelector('.ho-name');

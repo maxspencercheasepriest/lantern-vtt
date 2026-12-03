@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lantern companion</title>
+  <meta name="theme-color" content="#121214">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lantern">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="/icons/lantern-192.png">
+  <link id="manifest" rel="manifest" href="/phone.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/phone.css">
+  <script>
+    // the manifest for this game, so installing makes an icon that opens straight into it
+    (function () {
+      var r = new URLSearchParams(location.search).get('room') || localStorage.getItem('lantern.room') || '';
+      if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(r)) document.getElementById('manifest').href = '/phone.webmanifest?room=' + r;
+    })();
+  </script>
+</head>
+<body class="phone">
+  <!-- Join (Lantern Plus fills this in from your login and joins for you) -->
+  <div id="join" class="join">
+    <form id="join-form" class="join-card" autocomplete="on">
+      <div class="brand"><span class="flame"></span>Lantern</div>
+      <p class="muted" id="join-hint">Your character, dice and handouts, on your phone.</p>
+      <label>Game <input name="room" required pattern="[a-z0-9][a-z0-9\-]{0,39}" placeholder="the room name your GM sent" autocapitalize="off" spellcheck="false"></label>
+      <label>Your name <input name="name" required maxlength="32" autocomplete="nickname"></label>
+      <label>GM password <span class="muted">(GM only)</span><input name="gmPassword" type="password" autocomplete="current-password"></label>
+      <button class="btn primary" type="submit">Join</button>
+      <p class="error" id="join-error" role="alert"></p>
+      <a id="join-home" class="muted small" href="/home.html" hidden>← Back to My games</a>
+    </form>
+  </div>
+
+  <div id="app" class="ph" hidden>
+    <header class="ph-top">
+      <span class="flame"></span>
+      <div class="ph-title"><b id="room-name"></b><small id="ph-scene" class="muted"></small></div>
+      <span id="ph-conn" class="ph-conn" title="Connected"></span>
+      <button id="ph-menu-btn" class="ph-iconbtn" aria-label="More" aria-haspopup="true">⋯</button>
+      <a id="my-games-link" href="/home.html" hidden>My games</a>
+      <div id="ph-menu" class="ph-menu" hidden>
+        <button data-menu="install" hidden>📲 Install on this phone</button>
+        <button data-menu="alerts">🔔 Alerts when the phone is locked</button>
+        <button data-menu="awake">☀️ Keep the screen on</button>
+        <button data-menu="table">🗺️ Open the full table</button>
+        <a href="/home.html" data-menu="home" hidden>🏠 My games</a>
+        <button data-menu="leave">🚪 Leave this game</button>
+      </div>
+    </header>
+
+    <div id="ph-offline" class="ph-offline" hidden>Offline: showing what you had. Reconnecting…</div>
+    <div id="ph-turn" class="ph-turn" hidden></div>
+
+    <main class="ph-views">
+      <!-- your character -->
+      <section class="ph-view active" data-view="me">
+        <div id="ph-chars"></div>
+        <details class="ph-more">
+          <summary>All sheets and a new character</summary>
+          <div class="row" style="flex-wrap:wrap">
+            <select id="new-sheet-system" aria-label="Game system"></select>
+            <button id="new-sheet" class="btn">New sheet</button>
+            <button id="quick-char" class="btn">🎲 Quick character</button>
+            <span id="sheets-ext"></span>
+          </div>
+          <ul id="sheet-list" class="sheet-list"></ul>
+        </details>
+      </section>
+
+      <!-- dice -->
+      <section class="ph-view" data-view="dice">
+        <div id="ph-last" class="ph-last" aria-live="polite"><span class="muted">Tap the dice, then Roll.</span></div>
+        <div class="ph-dice" id="ph-dice">
+          <button data-d="4">d4</button><button data-d="6">d6</button><button data-d="8">d8</button>
+          <button data-d="10">d10</button><button data-d="12">d12</button><button data-d="20">d20</button>
+          <button data-d="100">d%</button>
+          <button data-mod="-1">−1</button><button data-mod="1">+1</button>
+        </div>
+        <div class="ph-expr">
+          <input id="ph-expr" placeholder="e.g. 2d6+1" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text" aria-label="Dice to roll">
+          <button id="ph-clear" class="btn ghost" aria-label="Clear">✕</button>
+        </div>
+        <input id="ph-label" placeholder="What for? (optional)" maxlength="80" aria-label="What the roll is for">
+        <label class="check ph-check"><input type="checkbox" id="gm-only-rolls"> Only the GM sees my rolls</label>
+        <button id="ph-roll" class="btn primary ph-big">Roll</button>
+        <div id="ph-quick" class="ph-quick"></div>
+        <h3 class="ph-h">My recent rolls</h3>
+        <ol id="ph-myrolls" class="chat-log ph-log"></ol>
+      </section>
+
+      <!-- chat -->
+      <section class="ph-view" data-view="chat">
+        <ol id="chat-log" class="chat-log ph-log ph-chat" aria-live="polite"></ol>
+        <form id="ph-chat-form" class="ph-chat-form">
+          <select id="ph-to" aria-label="Who to send it to"><option value="">Everyone</option><option value="@gm">The GM only</option></select>
+          <div class="ph-send">
+            <textarea id="ph-chat-input" rows="1" placeholder="Say something… (/r 2d6 rolls)" enterkeyhint="send"></textarea>
+            <button class="btn primary" type="submit" aria-label="Send">➤</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- handouts and notes -->
+      <section class="ph-view" data-view="handouts">
+        <h3 class="ph-h">Handouts</h3>
+        <div id="ph-handouts" class="ph-handouts"></div>
+        <h3 class="ph-h">Notes <button id="ph-new-note" class="btn ghost small-btn">+ New note</button></h3>
+        <div id="notes-list"></div>
+      </section>
+
+      <!-- the table: turn order, clocks, who's here -->
+      <section class="ph-view" data-view="table">
+        <div id="ph-combat"></div>
+        <div id="ph-pools"></div>
+        <div id="ph-clocks"></div>
+        <h3 class="ph-h">At the table</h3>
+        <ul id="ph-people" class="ph-people"></ul>
+        <div id="ph-page"></div>
+      </section>
+    </main>
+
+    <nav class="ph-nav" role="tablist">
+      <button data-view="me" class="active" role="tab"><span>🧙</span>Me</button>
+      <button data-view="dice" role="tab"><span>🎲</span>Dice</button>
+      <button data-view="chat" role="tab"><span>💬</span>Chat<b class="ph-badge" hidden></b></button>
+      <button data-view="handouts" role="tab"><span>📜</span>Handouts<b class="ph-badge" hidden></b></button>
+      <button data-view="table" role="tab"><span>⚔️</span>Table<b class="ph-badge" hidden></b></button>
+    </nav>
+  </div>
+
+  <div id="windows"></div>
+  <div id="ph-viewer" class="ph-viewer" hidden>
+    <div class="ph-viewer-head"><b id="ph-viewer-title"></b><button id="ph-viewer-close" class="ph-iconbtn" aria-label="Close">✕</button></div>
+    <div class="ph-viewer-body"><img id="ph-viewer-img" alt=""></div>
+    <p class="muted small ph-viewer-hint">Pinch or double-tap to zoom.</p>
+  </div>
+  <div id="toast" class="toast"></div>
+  <!-- places the table's modules expect (game plugins install from the full table) -->
+  <div hidden><input type="file" id="plugin-file"><div class="lib-sec" data-sec="plugins"><div id="plugin-gm"></div><a id="plugin-example"></a><div id="plugin-list"></div></div></div>
+  <script src="/js/lib/traveller.js"></script>
+  <script src="/js/lib/flavour.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/phone.js"></script>
+</body>
+</html>

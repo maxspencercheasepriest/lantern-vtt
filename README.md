@@ -262,6 +262,22 @@ On **IIS**, that means ARR plus the WebSocket Protocol feature. For a permanent 
 
 ---
 
+## Phone companion
+
+Players can keep their character in their hand: open **`/phone?room=<game>`** on a phone (the 📱 button next to *Campaign* at the table shows a QR code for it). It joins the same live game as the table, made for one hand:
+
+- **Me**: your character with a big HP bar, **−5 −1 +1 +5** buttons, your conditions from the combat tracker, your initiative, and **Sheet** for the full sheet (every system, setting and game plugin, with its roll buttons).
+- **Dice**: tap dice and modifiers, then **Roll**; the game's quick rolls (advantage, bonus die, 4dF…); *Only the GM sees my rolls*.
+- **Chat**: to everyone, **to the GM only**, or a whisper to another player; `/r 2d6` rolls.
+- **Handouts**: everything the GM has shown you, full screen with zoom, and your notes and the GM's shared notes.
+- **Table**: the turn order with whose turn it is, clocks, 2d20 Momentum, who's here and the next session.
+
+The phone **buzzes on your turn** (and a banner says so), when the GM whispers to you or shows you a handout. A handout pops up full screen.
+
+**Install it**: in Chrome or on Android use **⋯ ▸ Install on this phone**; on an iPhone, Safari's **Share ▸ Add to Home Screen**. The icon opens straight into that game and signs you back in. From the ⋯ menu you can also turn on **alerts** (so a locked phone still tells you it's your turn while Lantern is open in the background), and **keep the screen on** during a session. With no signal it opens with your sheet and chat as you last saw them and reconnects by itself. On Lantern Server your login joins you, as at the table.
+
+GMs can **show a handout to one player** (Library ▸ Handouts ▸ **To…**): it lands on their phone and in their chat only.
+
 ## Android app
 
 The Android app lets players join a game from a tablet. It's a **companion**: the game is still hosted by the GM's desktop app or server. It's laid out for tablets. It runs on phones too, but the table is cramped there.
@@ -514,7 +530,7 @@ In the desktop app, clicking a campaign in **Your campaigns** opens its page fir
 
 - **Add handouts…** takes pictures, or **a .zip of them** (a handout pack, say). File names are tidied up: the product name they all start with is dropped, and a place in brackets becomes the group, so *"…Companion - Bloody Botany (Shanghai) - Handout #2.jpg"* is filed as *Bloody Botany - Handout #2* under **Shanghai**. Folders inside the zip become groups too.
 - Scenario prep's **Add all to Handouts** puts a book's own handouts here, grouped by chapter.
-- **Show** pops a handout up on everyone's screen and keeps it in the chat. A ✓ marks the ones you've already shown. ✎ renames, ✕ (twice) deletes. With a lot of them, type in **Find a handout…**.
+- **Show** pops a handout up on everyone's screen and keeps it in the chat; **To…** shows it to one player only (it pops up on their phone). A ✓ marks the ones you've already shown. ✎ renames, ✕ (twice) deletes. With a lot of them, type in **Find a handout…**.
 
 Players never see this list, only the handouts you show.
 

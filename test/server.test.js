@@ -1222,3 +1222,36 @@ test('token art library: the GM adds a zip, it is sorted by genre, everyone can 
     assert.equal((await emit(pl, 'token:add', { label: 'x', sceneId })).error, 'GM only');
   } finally { gm.close(); pl.close(); }
 });
+
+test('phone companion: the page, its manifest, notes to the GM, handouts to one player', async () => {
+  const gm = client(), pl = client(), other = client();
+  try {
+    const page = await fetch(`${URL}/phone?room=phone-test`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /importmap/, 'served through stampPage');
+    assert.match(html, /\/v\/[^"]+\/js\/phone\.js/);
+    const man = await (await fetch(`${URL}/phone.webmanifest?room=phone-test`)).json();
+    assert.equal(man.start_url, '/phone?room=phone-test');
+    assert.equal(man.display, 'standalone');
+    assert.equal((await (await fetch(`${URL}/phone.webmanifest?room=..%2Fx`)).json()).start_url, '/phone', 'a bad room is dropped');
+    assert.equal((await fetch(`${URL}/phone-sw.js`)).status, 200);
+
+    await emit(gm, 'join', { room: 'phone-test', name: 'Keeper', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'phone-test', name: 'Ada' });
+    await emit(other, 'join', { room: 'phone-test', name: 'Bo' });
+    const seen = { gm: [], pl: [], other: [] };
+    gm.on('chat', (m) => seen.gm.push(m)); pl.on('chat', (m) => seen.pl.push(m)); other.on('chat', (m) => seen.other.push(m));
+    // "To the GM only"
+    assert.ok((await emit(pl, 'chat:send', { text: 'I pocket the key', gm: true })).ok);
+    // a handout to one player
+    assert.ok((await emit(gm, 'handout:show', { image: '/uploads/0123456789abcdef0123.png', caption: 'Letter', to: ['Ada'] })).ok);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.ok(seen.gm.some((m) => m.text === 'I pocket the key' && m.visibility === 'gm'));
+    assert.ok(seen.pl.some((m) => m.text === 'I pocket the key'), 'the sender sees their own');
+    assert.ok(!seen.other.some((m) => m.text === 'I pocket the key'));
+    assert.ok(seen.pl.some((m) => m.kind === 'handout' && m.caption === 'Letter' && m.visibility === 'whisper'));
+    assert.ok(!seen.other.some((m) => m.kind === 'handout'), 'only Ada gets it');
+    assert.ok(seen.gm.some((m) => m.kind === 'handout'));
+  } finally { gm.close(); pl.close(); other.close(); }
+});

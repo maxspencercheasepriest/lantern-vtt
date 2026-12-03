@@ -32,6 +32,7 @@ import { okTheme } from './shared/themes.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { cleanCardDesign } from './shared/cards.js';
+import { phoneManifest } from './shared/phone.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
 import { cleanOutcome, pluginRuleset, isPluginRuleset, keyOfRuleset } from './shared/plugin.js';
@@ -1023,6 +1024,16 @@ export function startServer(opts = {}) {
   const tags = scripts.map((u) => `<script type="module" src="${u}"></script>`).join('');
   const page = () => stampPage(fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8').replace('</body>', `${tags}</body>`));
   app.get(['/', '/index.html'], (req, res, next) => (req.path === '/' && !req.query.room && addon?.home ? next() : res.type('html').set('Cache-Control', 'no-cache').send(page())));
+  // The phone companion: a player's sheet, dice, chat, handouts and the turn order on a phone, installable as an app.
+  // The add-on's scripts go in too, so a login joins the game here just as it does at the table.
+  const phonePage = () => stampPage(fs.readFileSync(path.join(__dirname, 'public', 'phone.html'), 'utf8').replace('</body>', `${tags}</body>`));
+  app.get(['/phone', '/phone.html'], (req, res) => res.type('html').set('Cache-Control', 'no-cache').send(phonePage()));
+  // One manifest per game, so "Add to Home Screen" makes an icon that opens straight into that game.
+  app.get('/phone.webmanifest', (req, res) => {
+    const room = okRoomId(String(req.query.room || '').toLowerCase()) ? String(req.query.room).toLowerCase() : '';
+    const title = room ? (normalPage(rooms.get(room)?.page || {}).title || room) : '';
+    res.type('application/manifest+json').set('Cache-Control', 'no-cache').send(JSON.stringify(phoneManifest(room, title)));
+  });
   // no-cache: browsers (and Cloudflare in front of a server) check with us before reusing a file, so after an update
   // nobody gets the new page with last version's scripts (a blank screen). Unchanged files are a quick 304.
   const fresh = { setHeaders: (res) => res.set('Cache-Control', 'no-cache') };
@@ -2063,6 +2074,7 @@ export function startServer(opts = {}) {
       let to = [];
       let visibility = 'all';
       if (Array.isArray(p.to) && p.to.length) { to = p.to.map(cleanName).filter(Boolean).slice(0, 10); visibility = 'whisper'; }
+      else if (p.gm) visibility = 'gm'; // to the GM only (the phone's "To the GM"): reaches them even when nobody knows their name
       postMessage(room, { kind: 'text', from: me().name, color: me().color, isGM: me().isGM, text, to, visibility });
       ok(ack);
     }));
@@ -2611,9 +2623,12 @@ export function startServer(opts = {}) {
       if (!image) throw new Error('Bad image');
       const kept = (room.handouts || []).find((x) => x.id === p.id);
       if (kept && !kept.shown) { kept.shown = true; sendHandouts(); save(room); }
+      // to: [names] shows it to those players only (it lands on their phones and in their chat)
+      const to = Array.isArray(p.to) ? p.to.map(cleanName).filter(Boolean).slice(0, 10) : [];
       postMessage(room, {
         kind: 'handout', from: me().name, color: me().color, isGM: true,
         image, caption: str(p.caption, 160), width: num(p.width, 0, 0, 20000), height: num(p.height, 0, 0, 20000),
+        ...(to.length ? { to, visibility: 'whisper' } : {}),
       });
       ok(ack);
     }));

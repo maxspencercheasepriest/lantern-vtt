@@ -13,6 +13,7 @@ export const RULESETS = {
   fate: { name: 'Fate', init: { kind: 'stat', stat: 'Notice' }, grid: { unitsPerSquare: 1, unitName: 'zone' } },
   yze: { name: 'Year Zero', init: { kind: 'cards10' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
   '2d20': { name: '2d20', init: { kind: 'stat', stat: 'Agility' }, grid: { unitsPerSquare: 1, unitName: 'zone' } },
+  fitd: { name: 'Forged in the Dark', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
   lasers: { name: 'Lasers & Feelings', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
   honeyheist: { name: 'Honey Heist', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },
   risus: { name: 'Risus', init: { kind: 'roll', dice: '1d6' }, grid: { unitsPerSquare: 1, unitName: 'm' } },

@@ -18,6 +18,7 @@ const SHOPS = {
   fate: { money: null, currency: '', gear: 'extras', weapons: null },
   yze: { money: null, currency: '', gear: 'gear', weapons: null },
   '2d20': { money: null, currency: '', gear: 'gear', weapons: null },
+  fitd: { money: null, currency: '', gear: 'gear', weapons: null },
   lasers: { money: null, currency: '', gear: 'notes', weapons: null },
   honeyheist: { money: null, currency: '', gear: 'notes', weapons: null },
   risus: { money: null, currency: '', gear: 'notes', weapons: null },

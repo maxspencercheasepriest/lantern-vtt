@@ -982,7 +982,7 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .rs-choice.rs-setting { margin-left: 18px; padding: 6px 12px; }
 /* 2d20 Momentum and Threat (pools.js) */
 .pools { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; gap: 6px; }
-.stage.has-scenebar .pools { top: 58px; }
+.stage.has-scenebar .pools { top: 128px; }
 .stage.has-scenebar-collapsed .pools { top: 44px; }
 .pools .pool { display: flex; align-items: center; gap: 6px; background: #18181bdd; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px; font-size: 12px; }
 .pools .pool b { font-size: 18px; min-width: 1.2em; text-align: center; }
@@ -993,3 +993,45 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .pools .pips i.on { background: var(--green); }
 .pools button { background: var(--bg-2); border: 1px solid var(--line-2); color: var(--text); border-radius: 6px; width: 22px; height: 22px; cursor: pointer; padding: 0; }
 .die.fatedie, .die.chdie { min-width: 1.6em; text-align: center; }
+/* Forged in the Dark sheets (systems-more.js) */
+.pips-row { display: inline-flex; gap: 3px; vertical-align: middle; }
+.pips-row .pip { width: 13px; height: 13px; border-radius: 50%; border: 1px solid var(--line-2); background: transparent; padding: 0; cursor: pointer; }
+.pips-row .pip.on { background: var(--accent); border-color: var(--accent); }
+.fitd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.fitd-attr legend { display: flex; gap: 6px; align-items: center; }
+.fitd-attr .xp { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.fitd-act { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; margin: 3px 0; }
+.fitd-harm { display: grid; grid-template-columns: 20px 1fr auto; gap: 4px 8px; align-items: center; }
+.fitd-harm .lv { font-weight: 700; text-align: center; }
+.fitd-harm .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+/* progress clocks (clocks.js) */
+.clocks { position: absolute; top: 12px; right: 12px; z-index: 5; max-width: 260px; background: #18181bdd; border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px; font-size: 12px; }
+.stage.has-scenebar .clocks { top: 128px; }
+.stage.has-scenebar-collapsed .clocks { top: 44px; }
+.stage.has-scenebar-collapsed .clocks.below-pools { top: 88px; }
+.clocks.below-pools { top: 54px; }
+.stage.has-scenebar .clocks.below-pools { top: 172px; }
+.clocks-hd { display: flex; justify-content: space-between; gap: 6px; }
+.clocks-hd button, .clocks .tools button { background: none; border: 0; color: var(--text); cursor: pointer; padding: 2px 4px; }
+.clocks-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.clock { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center; cursor: pointer; padding: 2px; border-radius: 8px; }
+.clock svg { grid-row: span 2; }
+.clock svg path { fill: transparent; stroke: var(--line-2); stroke-width: 1.5; }
+.clock svg path.on { fill: var(--accent); }
+.clock svg .rim { fill: none; stroke: var(--text); stroke-width: 2; }
+.clock.full svg path.on { fill: var(--red); }
+.clock.secret { opacity: .7; border: 1px dashed var(--line-2); }
+.clock .nm { font-weight: 600; }
+.clock .ct { color: var(--muted); font-size: 11px; }
+.clock .tools { grid-column: 2; display: none; }
+.clock:hover .tools { display: block; }
+.clock:hover .ct { display: none; }
+/* free music (freemusic.js) */
+.fm-moods { display: flex; flex-wrap: wrap; gap: 4px; }
+.fm-moods .chip { border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.fm-moods .chip.on { border-color: var(--accent); color: var(--accent); }
+.fm-piece { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+.fm-title { min-width: 0; overflow: hidden; }
+.a-cc { font-size: 10px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 3px; color: var(--muted); }
+.fm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fm-piece { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }

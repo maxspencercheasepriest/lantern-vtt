@@ -12,6 +12,7 @@ import * as generic from './generic.js';
 import * as fate from './fate.js';
 import * as yze from './yze.js';
 import * as d2d20 from './2d20.js';
+import * as fitd from './fitd.js';
 import * as lasers from './lasers.js';
 import * as honeyheist from './honeyheist.js';
 import * as risus from './risus.js';
@@ -23,12 +24,12 @@ import * as dresden from './dresden.js';
 import { SETTINGS } from '../settings.js';
 
 const PACKS = {
-  any: common, dnd5e, coc7, traveller, tftl, cpr, swade, generic, fate, yze, '2d20': d2d20, lasers, honeyheist, risus,
+  any: common, dnd5e, coc7, traveller, tftl, cpr, swade, generic, fate, yze, '2d20': d2d20, fitd, lasers, honeyheist, risus,
   // settings: their own pack first, then their system's
   deadlands, 'achtung-sw': achtungSw, 'achtung-2d20': achtung2d20, vaesen, dresden,
 };
 /** Every pack: game systems, then settings (whose NPCs are sheets of the setting's system). */
-export const GM_SYSTEMS = ['dnd5e', 'coc7', 'traveller', 'tftl', 'cpr', 'swade', 'fate', 'yze', '2d20', 'lasers', 'honeyheist', 'risus', 'generic',
+export const GM_SYSTEMS = ['dnd5e', 'coc7', 'traveller', 'tftl', 'cpr', 'swade', 'fate', 'yze', '2d20', 'fitd', 'lasers', 'honeyheist', 'risus', 'generic',
   'deadlands', 'achtung-sw', 'achtung-2d20', 'vaesen', 'dresden'];
 /** The sheet system a pack's NPCs use. */
 export const sheetSystemOf = (pack) => (SETTINGS[pack] && !SETTINGS[pack].ruleset ? SETTINGS[pack].system : pack);

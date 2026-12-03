@@ -29,6 +29,7 @@ import { cleanDiceStyle, FINISHES, materialsIn, cleanDiceSets } from './shared/d
 import { cleanTokenLib } from './shared/tokenstyle.js';
 import { okTheme } from './shared/themes.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
+import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
@@ -99,6 +100,7 @@ export function startServer(opts = {}) {
   const log = opts.quiet ? () => {} : console.log;
   const ROOMS_DIR = path.join(DATA_DIR, 'rooms');
   const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+  const freeMusic = new FreeMusic(DATA_DIR, { fetchImpl: opts.freeMusicFetch || globalThis.fetch, log: (m) => console.log(m) });
   const CHAT_LIMIT = 500;
   fs.mkdirSync(ROOMS_DIR, { recursive: true });
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -203,7 +205,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -412,6 +414,20 @@ export function startServer(opts = {}) {
     room.audioTimer.unref?.();
   }
 
+  // progress clocks (any game; Forged in the Dark leans on them): everyone sees them, except the GM's secret ones
+  const CLOCK_SIZES = [4, 6, 8, 10, 12];
+  const clocksFor = (room, isGM) => (room.clocks || []).filter((c) => isGM || !c.secret);
+  function sendClocks(room) {
+    for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
+  }
+  const cleanClock = (c, old = {}) => {
+    const size = CLOCK_SIZES.includes(+c.size) ? +c.size : old.size || 4;
+    return {
+      id: old.id || uid(), name: str(c.name ?? old.name ?? '', 60).trim() || 'Clock', size,
+      filled: Math.max(0, Math.min(size, Math.round(num(c.filled, old.filled || 0, 0, 12)))),
+      secret: 'secret' in c ? !!c.secret : !!old.secret, color: okColor(c.color) || old.color || null,
+    };
+  };
   function sendSettings(room) {
     for (const s of room.sockets) s.emit('settings', { ...room.settings, rulesets: Object.fromEntries(Object.entries(RULESETS).map(([k, v]) => [k, v.name])) });
   }
@@ -1411,6 +1427,7 @@ export function startServer(opts = {}) {
       socket.emit('props', propsFor(room, me()));
       if (me().isGM) socket.emit('handouts', room.handouts || []);
       if (me().isGM) socket.emit('gmlib', { tables: room.tables, npcs: room.npcs });
+      socket.emit('clocks', clocksFor(room, me().isGM));
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
       socket.emit('dice:style', diceOf(room, socket.data.name)); // your dice, as saved in this campaign
@@ -2091,6 +2108,29 @@ export function startServer(opts = {}) {
       sendSettings(room); save(room); ok(ack);
     }));
 
+    socket.on('clocks:add', gmOnly((p, ack) => {
+      room.clocks = Array.isArray(room.clocks) ? room.clocks : [];
+      if (room.clocks.length >= 24) throw new Error('That’s 24 clocks: remove some first');
+      const c = cleanClock(p || {});
+      room.clocks.push(c);
+      sendClocks(room); save(room); ok(ack, { id: c.id });
+    }));
+    socket.on('clocks:update', gmOnly((p, ack) => {
+      const i = (room.clocks || []).findIndex((c) => c.id === p.id);
+      if (i < 0) throw new Error('That clock has gone');
+      const before = room.clocks[i];
+      room.clocks[i] = cleanClock(p, before);
+      const after = room.clocks[i];
+      if (!after.secret && after.filled === after.size && before.filled < before.size) {
+        postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `⏱ ${after.name} is full.` });
+      }
+      sendClocks(room); save(room); ok(ack);
+    }));
+    socket.on('clocks:delete', gmOnly((p, ack) => {
+      room.clocks = (room.clocks || []).filter((c) => c.id !== p.id);
+      sendClocks(room); save(room); ok(ack);
+    }));
+
     // ----- 2d20's Momentum (the players', up to 6) and Threat (the GM's), shown to everyone -----
     socket.on('pools:set', guard((p, ack) => {
       const pools = { momentum: 0, threat: 0, ...(room.settings.pools || {}) };
@@ -2269,6 +2309,31 @@ export function startServer(opts = {}) {
         if (was === 'music' && room.audio.music.trackId === t.id) { SB.stopMusic(room.audio); room.audio.music.trackId = null; }
       }
       audioDone(ack);
+    }));
+    // ----- free music (Kevin MacLeod, CC BY 4.0): browse the catalogue, add a track with its credit -----
+    socket.on('audio:free:list', gmOnly(async (p, ack) => {
+      const moods = Object.fromEntries(Object.entries(MOODS).map(([k, v]) => [k, v.label]));
+      const ready = await Promise.race([freeMusic.catalogue(), new Promise((r) => setTimeout(() => r(null), 6000))]);
+      if (!ready) return ok(ack, { loading: true, moods });
+      ok(ack, { ...searchPieces(ready, { q: str(p.q, 80), mood: str(p.mood, 20) }), moods });
+    }));
+    socket.on('audio:free:add', gmOnly(async (p, ack) => {
+      await freeMusic.catalogue();
+      const piece = freeMusic.find(str(p.filename, 140));
+      if (!piece) throw new Error('That track isn’t in the music list');
+      if (room.audio.tracks.length >= SB.MAX_TRACKS) throw new Error(`That's the limit of ${SB.MAX_TRACKS} tracks — delete some first`);
+      const kind = SB.KINDS.includes(p.kind) ? p.kind : 'music';
+      ok(ack, { pending: true });
+      try {
+        const file = await freeMusic.download(piece, UPLOAD_DIR);
+        const url = `/uploads/${file}`;
+        if (room.audio.tracks.some((t) => t.url === url && t.kind === kind)) { socket.emit('audio:free:done', { name: piece.title, already: true }); return; }
+        room.audio.tracks.push(SB.cleanTrack({ id: uid(), url, name: piece.title, kind, duration: piece.length, volume: 1, credit: creditFor(piece.title) }));
+        sendAudio(room); save(room);
+        socket.emit('audio:free:done', { name: piece.title });
+      } catch (e) {
+        socket.emit('audio:free:error', { name: piece.title, error: e.message });
+      }
     }));
     socket.on('audio:delete', gmOnly((p, ack) => {
       const t = SB.removeTrack(room.audio, str(p.id, 32));
@@ -2522,7 +2587,7 @@ export function startServer(opts = {}) {
     if (!m || typeof m !== 'object') return {};
     const out = {};
     if (m.check && typeof m.check === 'object') {
-      const type = ['effect', 'raises', 'beat', 'pct', 'succ', 'dc', 'ladder', 'lf', 'under', 'tn', 'd20'].includes(m.check.type) ? m.check.type : null;
+      const type = ['effect', 'raises', 'beat', 'pct', 'succ', 'dc', 'ladder', 'lf', 'under', 'tn', 'd20', 'fitd', 'resist', 'engage'].includes(m.check.type) ? m.check.type : null;
       if (type) out.check = { type, target: num(m.check.target, 8, -100, 1000) };
       if (type === 'lf') out.check.mode = m.check.mode === 'feelings' ? 'feelings' : 'lasers';
       if (type === 'pct' && ['regular', 'hard', 'extreme'].includes(m.check.need)) out.check.need = m.check.need;

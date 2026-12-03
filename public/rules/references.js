@@ -264,6 +264,42 @@ Lantern's sheet sets the target, focus and complication range. In chat, type \`2
 Damage goes on **stress**. A lot of damage in one hit, or running out of stress, causes **harms and injuries**.` },
   ],
 
+  fitd: [
+    { id: 'action', name: 'Action rolls', text: `Say what you do and pick the **action** that fits. The GM sets the **position** and **effect**.
+
+Roll dice equal to your action rating and read the **highest** die. With no dice, roll two and read the **lowest**.
+
+| Highest die | Result |
+|---|---|
+| Two 6s | **Critical:** you do it with increased effect |
+| 6 | **Full success** |
+| 4–5 | **Partial success:** you do it, but there's a consequence |
+| 1–3 | **Bad outcome:** things go wrong |
+
+**Bonus dice** (+1 each, Lantern's sheet has a box): push yourself (take 2 stress), a teammate's assist (they take 1 stress) or a devil's bargain from the GM.` },
+    { id: 'position', name: 'Position and effect', text: `**Position** is how dangerous it is:
+- **Controlled:** a failure lets you back off or try again.
+- **Risky:** the usual. Failure brings real harm or trouble.
+- **Desperate:** failure brings serious harm. You mark XP for trying.
+
+**Effect** is how much you get done: **limited**, **standard** or **great** (ticks on a clock, or how well it works). You can trade position for effect, or effect for position.` },
+    { id: 'resist', name: 'Stress, resistance and trauma', text: `When a consequence lands, you may **resist** it. Roll the dice for the matching attribute (Insight, Prowess or Resolve: one die for each of its actions you have at least a dot in). The consequence is reduced or avoided, and you take **6 minus the highest die** in stress. A critical clears 1 stress instead.
+
+At **9 stress** you take a **trauma** and clear your stress. Four traumas and the character retires.
+
+**Harm:** level 1 is less effect, level 2 is −1d, level 3 means you need help to act, and level 4 is fatal. Armour can cancel a consequence.` },
+    { id: 'clocks', name: 'Progress clocks', text: `A **clock** is a circle cut into 4, 6 or 8 segments for an obstacle, a danger or a long project. Fill segments as things happen; when it's full, it happens.
+
+Lantern has clocks for every game: **Scene tab ▸ Progress clocks**. They show at the top of the map for everyone. The GM can keep one secret.` },
+    { id: 'score', name: 'The score', text: `- **Plan:** choose a plan type and its one detail (the point of entry, the cover, the target…).
+- **Engagement roll:** start at 1d, then add or remove dice for the plan, the target's strength and friends or enemies. The result sets your starting position (1–3 desperate, 4–5 risky, 6 controlled, crit: controlled and ahead). Use the crew sheet's button.
+- **Flashbacks:** go back and show how you prepared. Pay stress for anything unlikely.
+- **Load:** pick light, normal or heavy before the score and say what you carry when you need it.
+
+After the score: payoff, heat, an entanglement, then **downtime** (recover, reduce heat, train, work on a project, indulge your vice).
+
+This page summarises *Blades in the Dark*, product of One Seven Design, developed and authored by John Harper, and licensed for our use under the Creative Commons Attribution 3.0 Unported licence (www.bladesinthedark.com).` },
+  ],
   lasers: [
     { id: 'rules', name: 'How to play', text: `You have **one number** from 2 to 5. A high number is good at **Lasers** (science, reason, cool action). A low number is good at **Feelings** (rapport, passion, intuition).
 
@@ -354,6 +390,7 @@ export const RULESET_INFO = {
   fate: { name: 'Fate', blurb: 'Fate Core or Accelerated: Fate dice, the ladder, aspects, stress and consequences.' },
   yze: { name: 'Year Zero', blurb: 'Pools of d6 where sixes succeed, pushing, gear dice. Generic or Vaesen-style sheets.' },
   '2d20': { name: '2d20', blurb: 'Roll d20s under attribute + skill, focuses, complications, Momentum and Threat.' },
+  fitd: { name: 'Forged in the Dark', blurb: 'Blades in the Dark style: action rolls, position and effect, stress, crews, clocks and heists.' },
   lasers: { name: 'Lasers & Feelings', blurb: 'One-page space opera by John Harper: one number, roll under for Lasers, over for Feelings.', fun: true },
   honeyheist: { name: 'Honey Heist', blurb: 'One-page game by Grant Howitt: you are bears, doing a heist.', fun: true },
   risus: { name: 'Risus', blurb: 'The anything RPG by S. John Ross: clichés rated in dice, add them up.', fun: true },

@@ -4,6 +4,7 @@
 import { soundHere } from './soundhere.js';
 import { $, esc, store, call, toast, debounce } from './util.js';
 import { serverUrl } from './net.js';
+import { initFreeMusic, openFreeMusic, openCredits } from './freemusic.js';
 
 let socket;
 let state = null;
@@ -229,8 +230,8 @@ function trackRow(t) {
   return `
     <li class="a-track ${playingMusic ? 'current' : ''} ${ambOn ? 'on' : ''}" data-id="${esc(t.id)}">
       ${btn}
-      <input class="a-name" value="${esc(t.name)}" maxlength="80" aria-label="Track name">
-      <span class="a-dur muted small">${t.duration ? fmt(t.duration) : ''}</span>
+      <input class="a-name" value="${esc(t.name)}" maxlength="80" aria-label="Track name" ${t.credit ? `title="${esc(t.credit)}"` : ''}>
+      <span class="a-dur muted small">${t.credit ? '<span class="a-cc" title="Free music: its credit is kept (Audio ▸ Credits)">CC</span> ' : ''}${t.duration ? fmt(t.duration) : ''}</span>
       <button class="iconbtn a-del" title="Delete">✕</button>
       ${t.kind === 'music' ? '' : `<input type="range" class="a-vol" min="0" max="100" value="${Math.round(t.volume * 100)}" aria-label="Volume for ${esc(t.name)}">`}
       <select class="a-kind small" aria-label="Kind">${['music', 'ambience', 'effect'].map((k) => `<option value="${k}" ${k === t.kind ? 'selected' : ''}>${k === 'effect' ? 'Sound effect' : k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select>
@@ -313,6 +314,9 @@ async function uploadAll(files, kind) {
 
 function wireGM() {
   const box = $('#audio-gm');
+  initFreeMusic(socket);
+  $('#audio-free').onclick = openFreeMusic;
+  $('#audio-credits').onclick = () => openCredits(state?.tracks || []);
   $('#audio-file').onchange = (e) => { const files = e.target.files; if (files.length) uploadAll(files, $('#audio-kind').value); e.target.value = ''; };
   box.addEventListener('click', (e) => {
     const b = e.target.closest('button');

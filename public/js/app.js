@@ -29,6 +29,7 @@ import { openCardDesigner, cardDesignerSheets } from './carddesigner.js';
 import { initThumb } from './thumb.js';
 import { initMapgen } from './mapgen-ui.js';
 import { initPools } from './pools.js';
+import { initClocks, addClock } from './clocks.js';
 
 // In the Android app the interface is local and the server is wherever the player points it.
 const socket = APP ? io(SERVER || 'http://invalid.local', { autoConnect: !!SERVER }) : io({ autoConnect: true });
@@ -483,6 +484,8 @@ initMyDice(socket);
 initThumb(socket);
 initMapgen(socket);
 initPools(socket);
+initClocks(socket);
+$('#add-clock')?.addEventListener('click', addClock);
 initShare();
 initCombat(socket);
 initVideo(socket);
@@ -560,6 +563,7 @@ const MACROS = {
   fate: [['4dF', '4df'], ['4dF +2', '4df+2'], ['4dF +4', '4df+4']],
   yze: [['3 dice', '3d6s6'], ['4 dice', '4d6s6'], ['5 dice', '5d6s6'], ['6 dice', '6d6s6']],
   '2d20': [['2d20 ≤10', '2d20u10'], ['2d20 ≤12', '2d20u12'], ['3d20 ≤12', '3d20u12'], ['4 challenge', '4cd'], ['6 challenge', '6cd']],
+  fitd: [['0d (2, low)', '2d6kl1'], ['1d', '1d6'], ['2d', '2d6kh1'], ['3d', '3d6kh1'], ['4d', '4d6kh1']],
   lasers: [['1d6', '1d6'], ['2d6', '2d6'], ['3d6', '3d6']],
   honeyheist: [['d6', '1d6']],
   risus: [['2d6', '2d6'], ['3d6', '3d6'], ['4d6', '4d6']],

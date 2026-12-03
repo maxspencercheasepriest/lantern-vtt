@@ -14,7 +14,7 @@ A small, self-hosted virtual tabletop in the spirit of Fantasy Grounds. It has a
 
 - **Map** – upload any image, line up a grid, drag tokens around (they snap), measure distances, ping spots. The GM gets reveal/cover fog tools and hidden tokens.
 - **Dice** – server-side secure rolls, with exploding dice, keep-highest/lowest, Cyberpunk RED crits/fumbles and Savage Worlds wild dice. Rolls can go to everyone or to the GM only.
-- **Rulesets** – pick the game per campaign: **D&D 5e**, **Traveller**, **Call of Cthulhu 7e**, **Tales from the Loop**, **Cyberpunk RED**, **Savage Worlds**, **Fate**, **Year Zero**, **2d20** or **Generic**, plus three small fun ones: **Lasers & Feelings**, **Honey Heist** and **Risus**. Some have **settings** on top: Deadlands and Achtung! Cthulhu (Savage Worlds), Achtung! Cthulhu (2d20), Vaesen and Tales from the Loop (Year Zero), Dresden Files (Fate). The ruleset sets the character sheets, how initiative works, the dice shortcuts and the built-in rules.
+- **Rulesets** – pick the game per campaign: **D&D 5e**, **Traveller**, **Call of Cthulhu 7e**, **Tales from the Loop**, **Cyberpunk RED**, **Savage Worlds**, **Fate**, **Year Zero**, **2d20**, **Forged in the Dark** (Blades in the Dark) or **Generic**, plus three small fun ones: **Lasers & Feelings**, **Honey Heist** and **Risus**. Some have **settings** on top: Deadlands and Achtung! Cthulhu (Savage Worlds), Achtung! Cthulhu (2d20), Vaesen and Tales from the Loop (Year Zero), Dresden Files (Fate). The ruleset sets the character sheets, how initiative works, the dice shortcuts and the built-in rules.
 - **Character sheets** – one for each ruleset. Every stat, skill and weapon has a roll button. Sheets can be linked to tokens, which then show a health bar.
 - **Combat tracker** – turn order using each game's own initiative, rounds, hit points, conditions that count down, and hidden NPCs. Players see only what they should, and the active token glows on the map.
 - **Story notes** – the GM's adventure prep with read-aloud boxes, tables and links to other notes, PDF pages and rules. Notes stay private until you share or reveal them. Players can keep their own notes too.
@@ -339,7 +339,9 @@ The **Audio** tab is the GM's soundboard. Everyone at the table hears it, in syn
 
 Players see what's playing at the top of the Audio tab, with **their own volume and mute**, which only affects them. A ♪ on the tab shows that something is playing. If a browser won't play sound until the page has been clicked, players get a *click to listen* button.
 
-Only use audio you have the rights to play to your group. Plenty of tabletop music and ambience is free for this (for example Tabletop Audio, or Kevin MacLeod's music under Creative Commons).
+Only use audio you have the rights to play to your group.
+
+**Free music:** **Audio ▸ 🎵 Free music…** browses Kevin MacLeod's library at incompetech.com, which is free under Creative Commons Attribution 4.0. Pick a mood (tavern, battle, horror, mystery, calm, wonder, sci-fi, jazz) or search, press ▶ to listen, and **Add** to put it in the campaign. The hosting computer downloads it once (it needs to be online) and the track keeps its credit line, marked **CC**. **Credits** lists them all, ready to paste wherever you share a recording.
 
 ## Rulesets
 
@@ -357,7 +359,13 @@ The GM chooses the game when they first open a campaign. The desktop launcher ca
 | Initiative | Notice (or Quick) order | Cards 1–10, lowest first | Agility order | d6 | d6 | d6 |
 | Built-in rules | Quick reference | Quick reference | Quick reference | Quick reference | Quick reference | Quick reference |
 
+**Forged in the Dark** (the *Blades in the Dark* rules) has a scoundrel sheet and a **crew** sheet. Pick position, effect and bonus dice on the sheet, then roll an action: the card says full success, partial, bad outcome or critical (zero dice rolls two and keeps the lowest). **Resist** buttons roll the attribute and say how much stress to take. The crew sheet tracks tier, rep, heat, wanted level, factions and the engagement roll.
+
 Any sheet type can still be used in any campaign. New sheets just default to the campaign's ruleset.
+
+### Progress clocks
+
+Any game can use clocks: **Scene tab ▸ Add a progress clock**, or **+** on the clocks panel at the top right of the map. Click a clock to fill a segment, right-click to clear one, and hover for rename, size (4–12), secret and remove. Players see every clock that isn't secret, and the chat says when one fills up.
 
 ### Settings
 
@@ -379,6 +387,7 @@ Lantern only bundles rules text whose licence allows it:
 - **Traveller, Call of Cthulhu and Tales from the Loop:** their books aren't openly licensed. Their publishers have released open *engines*: the Cepheus Engine SRD (OGL), Chaosium's Basic Roleplaying under ORC, and Free League's Year Zero Engine SRD. These come as PDFs. Download them from the publishers and drop them into the **Library**, where they become searchable alongside your own rulebooks.
 - **Fate:** Fate Core and Fate Accelerated are CC-BY, so their skill and approach names are used as they are. The quick reference is still Lantern's own summary.
 - **Year Zero and 2d20:** mechanics and our own words. Vaesen, Deadlands, Achtung! Cthulhu and Dresden Files aren't openly licensed: their names only say which game a campaign is for, and their tables, NPCs and pages are Lantern's own, with no setting text.
+- **Forged in the Dark:** the Blades in the Dark SRD is CC-BY 3.0 (One Seven Design), so its terms (actions, playbooks, entanglements) are used with credit; the quick reference is Lantern's own summary.
 - **Lasers & Feelings, Honey Heist and Risus:** tiny games by John Harper, Grant Howitt and S. John Ross. Lantern implements the mechanics in its own words and credits them.
 - **Cyberpunk RED and Savage Worlds:** there's no openly licensed rules text (Pinnacle's fan licence covers fan-made material, not the rules), so these also get mechanics and a quick reference, and your PDFs go in the Library.
 - **The quick-reference pages:** Lantern's own short summaries of how each game's mechanics work at the table. Mechanics aren't copyrightable, so the dice, sheets and initiative are all implemented for every system.

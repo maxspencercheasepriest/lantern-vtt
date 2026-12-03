@@ -1126,3 +1126,52 @@ test('settings on top of a ruleset, and 2d20 Momentum/Threat pools', async () =>
     assert.equal(msg.meta.check.type, 'd20');
   } finally { gm.close(); pl.close(); }
 });
+
+test('progress clocks: the GM adds and fills them, secret ones stay with the GM, a full clock is announced', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'clocks-test', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'clocks-test', name: 'Portia' });
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal((await emit(pl, 'clocks:add', { name: 'Nope' })).error, 'GM only');
+    let seen = next(pl, 'clocks');
+    const { id } = await emit(gm, 'clocks:add', { name: 'Alarm', size: 4 });
+    assert.equal((await seen)[0].name, 'Alarm');
+    seen = next(pl, 'clocks');
+    await emit(gm, 'clocks:add', { name: 'The cult’s ritual', size: 8, secret: true });
+    assert.equal((await seen).length, 1, 'players don’t get the secret clock');
+    const chat = next(pl, 'chat');
+    await emit(gm, 'clocks:update', { id, filled: 9 });
+    const m = await chat;
+    assert.match((Array.isArray(m) ? m.at(-1) : m).text, /Alarm is full/);
+    seen = next(gm, 'clocks');
+    await emit(gm, 'clocks:delete', { id });
+    assert.deepEqual((await seen).map((c) => c.name), ['The cult’s ritual']);
+  } finally { gm.close(); pl.close(); }
+});
+
+test('free music: the GM browses the (cached) catalogue and adds a track that keeps its credit', async () => {
+  // no network in tests: seed the catalogue cache and the downloaded file
+  fs.mkdirSync(path.join(dataDir, 'freemusic'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'freemusic', 'catalogue.json'), JSON.stringify([{ title: 'Tavern Jig', filename: 'Tavern Jig.mp3', length: '00:02:05', feel: 'Medieval, Bouncy' }]));
+  fs.mkdirSync(path.join(dataDir, 'uploads'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'uploads', 'freemusic-tavern-jig.mp3'), Buffer.concat([Buffer.from('ID3'), Buffer.alloc(4000)]));
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'music-test', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'music-test', name: 'Portia' });
+    assert.equal((await emit(pl, 'audio:free:list', {})).error, 'GM only');
+    const list = await emit(gm, 'audio:free:list', { mood: 'tavern' });
+    assert.deepEqual(list.pieces.map((p) => p.title), ['Tavern Jig']);
+    assert.ok(list.moods.horror);
+    const done = next(gm, 'audio:free:done');
+    const audio = next(gm, 'audio');
+    assert.ok((await emit(gm, 'audio:free:add', { filename: 'Tavern Jig.mp3' })).pending);
+    assert.equal((await done).name, 'Tavern Jig');
+    const t = (await audio).tracks.find((x) => x.name === 'Tavern Jig');
+    assert.equal(t.url, '/uploads/freemusic-tavern-jig.mp3');
+    assert.equal(t.duration, 125);
+    assert.match(t.credit, /Kevin MacLeod \(incompetech\.com\)/);
+    assert.match((await emit(gm, 'audio:free:add', { filename: 'Nope.mp3' })).error, /isn’t in the music list/);
+  } finally { gm.close(); pl.close(); }
+});

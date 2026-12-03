@@ -69,7 +69,7 @@ test('settings belong to a system; aliases pick their own ruleset', () => {
 });
 
 test('every new game: a ruleset, an info line, a reference, a sheet that renders and rolls, card facts', () => {
-  for (const id of ['fate', 'yze', '2d20', 'lasers', 'honeyheist', 'risus']) {
+  for (const id of ['fate', 'yze', '2d20', 'fitd', 'lasers', 'honeyheist', 'risus']) {
     assert.ok(RULESETS[id], `${id} ruleset`);
     assert.ok(RULESET_INFO[id], `${id} info`);
     assert.ok(REFERENCES[id]?.length, `${id} reference`);
@@ -125,4 +125,23 @@ test('Fate and 2d20 initiative order by a stat; Year Zero deals cards', () => {
   c.entries.push(newEntry({ name: 'A' }), newEntry({ name: 'B' }));
   rollInitiative(c, 'yze', () => 1, { all: true });
   assert.ok(c.entries.every((e) => /^Card/.test(e.initLabel)));
+});
+
+test('Forged in the Dark: action dice keep the highest, zero dice the lowest of two; resist by attribute; crew engagement', () => {
+  const sys = SYSTEMS.fitd;
+  const d = sys.defaults();
+  assert.equal(sys.roll('action', 'Prowl', d).expr, '2d6kl1', 'no dots = two dice, keep the lowest');
+  assert.equal(sys.roll('action', 'Prowl', d).meta.check.target, 1);
+  d.actions.Prowl = 2; d.bonus = 1;
+  assert.equal(sys.roll('action', 'Prowl', d).expr, '3d6kh1');
+  assert.match(sys.roll('action', 'Prowl', d).meta.note, /Risky · Standard effect · \+1d/);
+  d.actions.Finesse = 1; d.actions.Hunt = 1;
+  assert.equal(sys.roll('resist', 'Prowess', d).expr, '2d6kh1', 'Prowess = Finesse and Prowl have dots');
+  assert.equal(sys.roll('resist', 'Resolve', d).expr, '2d6kl1');
+  const crew = SYSTEMS.fitdcrew;
+  const c = crew.defaults();
+  c.engageDice = 3;
+  assert.equal(crew.roll('engage', null, c).expr, '3d6kh1');
+  assert.ok(cardFacts('fitdcrew', c).stats.length);
+  assert.ok(REFERENCES.fitd.some((r) => /Creative Commons Attribution 3\.0/.test(r.text)), 'the SRD is credited');
 });

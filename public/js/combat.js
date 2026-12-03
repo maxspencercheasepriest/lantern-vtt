@@ -20,12 +20,13 @@ const CONDITIONS = {
   fate: ['Taken out', 'Conceded', 'Mild consequence', 'Moderate consequence', 'Severe consequence', 'Boost'],
   yze: ['Broken', 'Exhausted', 'Battered', 'Wounded', 'Angry', 'Frightened', 'Hopeless'],
   '2d20': ['Stunned', 'Prone', 'Dazed', 'Injured', 'In cover', 'Pinned'],
+  fitd: ['Harm 1', 'Harm 2', 'Harm 3', 'Desperate', 'Risky', 'Controlled', 'Out of action'],
   lasers: ['Hurt', 'Captured', 'Distracted'],
   honeyheist: ['Full bear', 'Greedy', 'Caught'],
   risus: ['Out of the fight', 'Lost dice'],
 };
 // how a player rolls their own initiative (card-based and DEX-ordered games don't roll)
-const INIT_DICE = { dnd5e: '1d20', generic: '1d20', traveller: '2d6', cpr: '1d10', lasers: '1d6', honeyheist: '1d6', risus: '1d6' };
+const INIT_DICE = { dnd5e: '1d20', generic: '1d20', traveller: '2d6', cpr: '1d10', fitd: '1d6', lasers: '1d6', honeyheist: '1d6', risus: '1d6' };
 const INIT_STAT = { coc7: 'DEX', fate: 'Notice (or Quick)', '2d20': 'Agility' };
 const ruleset = () => store.settings?.ruleset || 'generic';
 const sgn = (n) => (n >= 0 ? `+${n}` : `${n}`);
@@ -206,7 +207,7 @@ export function render() {
   const c = store.combat || { entries: [], active: false, round: 0, turn: 0 };
   const rs = ruleset();
   const gm = store.isGM;
-  const kind = { dnd5e: 'roll', generic: 'roll', traveller: 'roll', cpr: 'roll', coc7: 'stat', tftl: 'cards', swade: 'deck', fate: 'stat', yze: 'cards', '2d20': 'stat', lasers: 'roll', honeyheist: 'roll', risus: 'roll' }[rs];
+  const kind = { dnd5e: 'roll', generic: 'roll', traveller: 'roll', cpr: 'roll', coc7: 'stat', tftl: 'cards', swade: 'deck', fate: 'stat', yze: 'cards', '2d20': 'stat', fitd: 'roll', lasers: 'roll', honeyheist: 'roll', risus: 'roll' }[rs];
   const how = {
     roll: `Initiative: ${INIT_DICE[rs]} + modifier, highest first`,
     stat: rs === 'coc7' ? 'Initiative: DEX order, highest first (readied firearms +50)' : `Initiative: ${INIT_STAT[rs] || 'modifier'} order, highest first`,

@@ -305,6 +305,7 @@
             <select id="audio-kind" aria-label="Add as"><option value="music">as music</option><option value="ambience">as ambience</option><option value="effect">as sound effects</option></select>
             <label class="btn file">Choose files…<input type="file" id="audio-file" accept="audio/*,.mp3,.ogg,.oga,.opus,.m4a,.aac,.wav,.flac,.webm" multiple hidden></label>
           </div>
+          <div class="row"><button id="audio-free" class="btn" type="button" title="Kevin MacLeod's library, free with credit">🎵 Free music…</button><button id="audio-credits" class="btn ghost" type="button">Credits</button></div>
           <p class="muted small" id="audio-upload-status">Or drop audio files onto this panel. MP3, OGG, M4A, WAV, FLAC or Opus.</p>
           <button id="audio-stop-all" class="btn ghost danger">Stop all audio</button>
         </div>
@@ -323,6 +324,7 @@
         <h3>Campaign ruleset</h3>
         <select id="ruleset" style="width:100%"></select>
         <label id="setting-row" class="f" hidden style="margin-top:6px">Setting <select id="setting" style="width:100%"></select></label>
+        <button id="add-clock" class="gm-only" style="margin-top:6px" title="A circle of segments to fill: danger, progress, time running out">⏱ Add a progress clock</button>
         <p class="muted small" id="ruleset-blurb"></p>
         <h3>Map</h3>
         <div class="row">

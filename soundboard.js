@@ -38,9 +38,11 @@ export function saveAudio(a, now = Date.now()) {
   return { tracks: a.tracks, music: { ...a.music, playing: false, offset: musicPosition(a, now), startedAt: 0 }, ambience: [] };
 }
 
-export function cleanTrack({ id, name, url, kind, duration, volume }) {
+export function cleanTrack({ id, name, url, kind, duration, volume, credit }) {
   return {
     id, url,
+    // the licence credit for free music (freemusic.js); shown in the Audio tab
+    ...(credit ? { credit: String(credit).replace(/[\u0000-\u001f<>]/g, '').slice(0, 300) } : {}),
     name: String(name || 'Untitled').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80) || 'Untitled',
     kind: KINDS.includes(kind) ? kind : 'music',
     duration: Math.max(0, Math.min(24 * 3600, Number(duration) || 0)),

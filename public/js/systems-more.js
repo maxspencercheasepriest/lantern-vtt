@@ -448,4 +448,145 @@ const risus = {
   },
 };
 
-export const MORE_SYSTEMS = { fate, yze, '2d20': twod20, lasers, honeyheist: honey, risus };
+// ======================================================================
+// Forged in the Dark (Blades in the Dark SRD, CC-BY 3.0 by One Seven Design). Character and crew sheets.
+// Action roll: dice = action rating (+ bonus dice), keep the highest; 0 dice = roll 2, keep the lowest.
+// ======================================================================
+export const FITD_ATTRS = { Insight: ['Hunt', 'Study', 'Survey', 'Tinker'], Prowess: ['Finesse', 'Prowl', 'Skirmish', 'Wreck'], Resolve: ['Attune', 'Command', 'Consort', 'Sway'] };
+const FITD_TRAUMA = ['Cold', 'Haunted', 'Obsessed', 'Paranoid', 'Reckless', 'Soft', 'Unstable', 'Vicious'];
+const pips = (d, path, n, title = '') => `<span class="pips-row" title="${esc(title)}">${Array.from({ length: n }, (_, i) =>
+  `<button class="pip ${(+get(d, path) || 0) > i ? 'on' : ''}" data-set="${path}:${(+get(d, path) || 0) === i + 1 ? i : i + 1}" aria-label="${i + 1}"></button>`).join('')}</span>`;
+const fitdPool = (n) => (n > 0 ? `${n}d6kh1` : '2d6kl1');
+const attrRating = (d, a) => FITD_ATTRS[a].filter((x) => (+d.actions?.[x] || 0) > 0).length;
+
+const fitd = {
+  id: 'fitd',
+  name: 'Forged in the Dark',
+  defaults: () => ({
+    name: 'New Scoundrel', portrait: null, alias: '', playbook: '', heritage: '', background: '', vice: '', look: '',
+    actions: Object.fromEntries(Object.values(FITD_ATTRS).flat().map((a) => [a, 0])),
+    xp: { playbook: 0, Insight: 0, Prowess: 0, Resolve: 0 },
+    stress: 0, trauma: Object.fromEntries(FITD_TRAUMA.map((t) => [t, false])),
+    harm: { l3: '', l2a: '', l2b: '', l1a: '', l1b: '' }, healing: 0, armor: { armor: false, heavy: false, special: false },
+    coin: 0, stash: 0, load: 'normal', gear: '', abilities: '', friends: '', notes: '',
+    position: 'risky', effect: 'standard', bonus: 0,
+  }),
+  rows: {},
+  bar: (d) => ({ cur: Math.max(0, 9 - (+d.stress || 0)), max: 9 }),
+  initMod: () => 0,
+  render(d) {
+    const traumas = FITD_TRAUMA.filter((t) => d.trauma?.[t]).length;
+    return `
+    <div class="hdr">${portrait(d)}
+      <div class="fields">
+        ${field('Name', inp(d, 'name', 'class="name-input"'))}
+        ${field('Alias', inp(d, 'alias'))}
+        ${field('Playbook', inp(d, 'playbook', 'placeholder="e.g. Cutter, Lurk, Whisper"'))}
+        ${field('Heritage', inp(d, 'heritage'))}
+        ${field('Background', inp(d, 'background'))}
+        ${field('Vice', inp(d, 'vice', 'placeholder="e.g. Gambling, Obligation"'))}
+      </div>
+    </div>
+    <div class="sheet-bar fitd-bar">
+      ${field('Position', sel(d, 'position', [['controlled', 'Controlled'], ['risky', 'Risky'], ['desperate', 'Desperate']]))}
+      ${field('Effect', sel(d, 'effect', [['zero', 'Zero'], ['limited', 'Limited'], ['standard', 'Standard'], ['great', 'Great'], ['extreme', 'Extreme']]))}
+      ${field('Bonus dice', sel(d, 'bonus', [['0', '+0'], ['1', '+1'], ['2', '+2'], ['3', '+3']]))}
+      <span class="muted small">Push yourself, an assist or a devil’s bargain: +1 each</span>
+    </div>
+    <div class="fitd-grid">${Object.entries(FITD_ATTRS).map(([a, acts]) => `
+      <fieldset class="fitd-attr"><legend>${a} ${attrRating(d, a)} ${rollBtn(`resist:${a}`, 'Resist', `Resistance roll: ${attrRating(d, a)} dice; stress = 6 − highest die`)}</legend>
+        <div class="xp">XP ${pips(d, `xp.${a}`, 6, `${a} experience`)}</div>
+        ${acts.map((x) => `<div class="fitd-act">${pips(d, `actions.${x}`, 4, x)}<span>${x}</span>${rollBtn(`action:${x}`, `${(+d.actions[x] || 0) + (+d.bonus || 0) || 0}d`)}</div>`).join('')}
+      </fieldset>`).join('')}
+    </div>
+    <fieldset><legend>Stress and trauma</legend>
+      <div class="sheet-bar"><span>Stress</span>${pips(d, 'stress', 9, 'Stress: at 9 you take trauma')}<span class="muted small">${+d.stress || 0}/9</span></div>
+      <div class="sheet-bar"><span>Trauma ${traumas}/4</span>${FITD_TRAUMA.map((t) => check(d, `trauma.${t}`, t)).join('')}</div>
+      ${traumas >= 4 ? '<p class="flag bad">Four traumas: this scoundrel retires.</p>' : ''}
+    </fieldset>
+    <fieldset><legend>Harm</legend>
+      <div class="fitd-harm">
+        <span class="lv">3</span>${inp(d, 'harm.l3', 'placeholder="Need help"')}<span class="muted small">need help</span>
+        <span class="lv">2</span><span class="two">${inp(d, 'harm.l2a')}${inp(d, 'harm.l2b')}</span><span class="muted small">−1d</span>
+        <span class="lv">1</span><span class="two">${inp(d, 'harm.l1a')}${inp(d, 'harm.l1b')}</span><span class="muted small">less effect</span>
+      </div>
+      <div class="sheet-bar"><span>Healing</span>${pips(d, 'healing', 4, 'Healing clock')}<span>Armour</span>${check(d, 'armor.armor', 'Armour')}${check(d, 'armor.heavy', 'Heavy')}${check(d, 'armor.special', 'Special')}</div>
+    </fieldset>
+    <div class="sheet-bar"><span>Coin</span>${pips(d, 'coin', 4)}<span>Stash</span>${numInp(d, 'stash', 'min="0" max="40" style="width:56px"')}
+      ${field('Load', sel(d, 'load', [['light', 'Light (3)'], ['normal', 'Normal (5)'], ['heavy', 'Heavy (6)']]))}
+      <span>Playbook XP</span>${pips(d, 'xp.playbook', 8)}</div>
+    <div class="fields" style="grid-template-columns:1fr 1fr">${field('Special abilities', area(d, 'abilities', 3))}${field('Items', area(d, 'gear', 3))}</div>
+    <div class="fields" style="grid-template-columns:1fr 1fr">${field('Friends and rivals', area(d, 'friends', 2))}${field('Look', area(d, 'look', 2))}</div>
+    ${field('Notes', area(d, 'notes', 3))}`;
+  },
+  roll(kind, arg, d) {
+    if (kind === 'resist') {
+      const n = attrRating(d, arg);
+      return { expr: fitdPool(n), label: `Resist with ${arg}`, meta: { check: { type: 'resist', target: n ? 0 : 1 } } };
+    }
+    const n = Math.max(0, Math.min(10, (+d.actions?.[arg] || 0) + (+d.bonus || 0)));
+    const pos = { controlled: 'Controlled', risky: 'Risky', desperate: 'Desperate' }[d.position] || 'Risky';
+    const eff = { zero: 'Zero', limited: 'Limited', standard: 'Standard', great: 'Great', extreme: 'Extreme' }[d.effect] || 'Standard';
+    return {
+      expr: fitdPool(n), label: arg,
+      meta: { check: { type: 'fitd', target: n ? 0 : 1 }, note: `${pos} · ${eff} effect${+d.bonus ? ` · +${d.bonus}d` : ''}` },
+    };
+  },
+};
+
+const fitdCrew = {
+  id: 'fitdcrew',
+  name: 'Crew (Forged in the Dark)',
+  defaults: () => ({
+    name: 'New Crew', portrait: null, type: '', reputation: '', lair: '', huntingGrounds: '',
+    tier: 0, hold: 'weak', rep: 0, heat: 0, wanted: 0, coin: 0, vaults: 0, xp: 0,
+    engageDice: 1, abilities: '', upgrades: '', cohorts: '', claims: '',
+    factions: [{ name: '', status: 0 }], notes: '',
+  }),
+  rows: { factions: () => ({ name: '', status: 0 }) },
+  bar: () => null,
+  initMod: () => 0,
+  render(d) {
+    return `
+    <div class="hdr">${portrait(d)}
+      <div class="fields">
+        ${field('Crew name', inp(d, 'name', 'class="name-input"'))}
+        ${field('Crew type', inp(d, 'type', 'placeholder="e.g. Shadows, Smugglers, Bravos"'))}
+        ${field('Reputation', inp(d, 'reputation', 'placeholder="e.g. Daring, Ruthless, Subtle"'))}
+        ${field('Lair', inp(d, 'lair'))}
+        ${field('Hunting grounds', inp(d, 'huntingGrounds'))}
+      </div>
+    </div>
+    <div class="sheet-bar">
+      ${field('Tier', sel(d, 'tier', [0, 1, 2, 3, 4].map((n) => [String(n), String(n)])))}
+      ${field('Hold', sel(d, 'hold', [['weak', 'Weak'], ['strong', 'Strong']]))}
+      <span>Coin</span>${numInp(d, 'coin', 'min="0" max="40" style="width:56px"')}
+      <span>Vaults</span>${numInp(d, 'vaults', 'min="0" max="2" style="width:48px"')}
+    </div>
+    <div class="sheet-bar"><span>Rep</span>${pips(d, 'rep', 12, 'Reputation: 12 to advance a tier (fewer with turf)')}</div>
+    <div class="sheet-bar"><span>Heat</span>${pips(d, 'heat', 9)}<span>Wanted</span>${pips(d, 'wanted', 4)}<span>Crew XP</span>${pips(d, 'xp', 8)}</div>
+    <div class="sheet-bar">
+      ${field('Engagement dice', sel(d, 'engageDice', [0, 1, 2, 3, 4, 5, 6].map((n) => [String(n), `${n}d`])))}
+      ${rollBtn('engage', 'Engagement roll', '1d, plus or minus for the plan’s details, the target’s strength and friends or enemies')}
+      <span class="muted small">Start at 1d, then add or remove for the plan.</span>
+    </div>
+    <fieldset><legend>Factions</legend>
+      <div class="list">${d.factions.map((f, i) => `
+        <div class="li" ${grid('1fr 120px 24px')}>${inp(d, `factions.${i}.name`, 'placeholder="Faction"')}
+          ${sel(d, `factions.${i}.status`, [-3, -2, -1, 0, 1, 2, 3].map((n) => [String(n), `${n > 0 ? '+' : ''}${n} ${['At war', 'Hostile', 'Interfering', 'Neutral', 'Helpful', 'Friendly', 'Allied'][n + 3]}`]))}
+          <button class="del" data-del="factions:${i}">✕</button></div>`).join('')}
+      </div>
+      <button class="add" data-add="factions">+ Faction</button>
+    </fieldset>
+    <div class="fields" style="grid-template-columns:1fr 1fr">${field('Special abilities', area(d, 'abilities', 3))}${field('Upgrades', area(d, 'upgrades', 3))}</div>
+    <div class="fields" style="grid-template-columns:1fr 1fr">${field('Cohorts', area(d, 'cohorts', 3))}${field('Claims and turf', area(d, 'claims', 3))}</div>
+    ${field('Notes', area(d, 'notes', 3))}`;
+  },
+  roll(kind, arg, d) {
+    if (kind !== 'engage') return null;
+    const n = Math.max(0, Math.min(6, +d.engageDice || 0));
+    return { expr: fitdPool(n), label: 'Engagement roll', meta: { check: { type: 'engage', target: n ? 0 : 1 } } };
+  },
+};
+
+export const MORE_SYSTEMS = { fate, yze, '2d20': twod20, fitd, fitdcrew: fitdCrew, lasers, honeyheist: honey, risus };

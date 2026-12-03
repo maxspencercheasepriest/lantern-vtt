@@ -578,7 +578,32 @@ function risus(base, rnd) {
   return { data: d, log: [d.cliches.map((c) => `${c.name} (${c.dice})`).join(', ')] };
 }
 
-export const GENERATORS = { dnd5e, coc7, traveller, tftl, cpr: cyberpunk, swade: savage, generic, fate, yze: yzeGen, '2d20': twod20, lasers, honeyheist, risus };
+// ======================================================================
+// Forged in the Dark: 7 action dots (at most 2 in one action at the start), a vice, a look
+// ======================================================================
+const FITD_PLAYBOOKS = ['Cutter', 'Hound', 'Leech', 'Lurk', 'Slide', 'Spider', 'Whisper'];
+const FITD_VICES = ['Faith', 'Gambling', 'Luxury', 'Obligation', 'Pleasure', 'Stupor', 'Weird'];
+const FITD_LOOKS = ['Long coat, scarred knuckles', 'Fine waistcoat, cold eyes', 'Hooded, soot-stained, quick hands', 'Spectacles and ink-stained cuffs', 'Heavy boots, tattoos, a broken nose', 'Silk scarf, a hidden blade', 'Leathers, goggles, a crooked grin'];
+const FITD_ALIASES = ['Ash', 'Crow', 'Needle', 'Slate', 'Whisper', 'Sixpence', 'Lantern', 'Mags', 'Tallow', 'Grit', 'Hook', 'Velvet'];
+function fitd(base, rnd) {
+  const d = structuredClone(base);
+  const acts = Object.keys(d.actions);
+  for (const a of acts) d.actions[a] = 0;
+  spread(rnd, acts, 7, { cap: (a) => d.actions[a] >= 2, step: (a) => { d.actions[a]++; } });
+  d.name = fullName(rnd, pick(rnd, ['twenties', 'fantasy']));
+  d.alias = pick(rnd, FITD_ALIASES); d.playbook = pick(rnd, FITD_PLAYBOOKS); d.vice = pick(rnd, FITD_VICES); d.look = pick(rnd, FITD_LOOKS);
+  return { data: d, log: [`${d.playbook} “${d.alias}” · vice: ${d.vice}`, `Actions: ${acts.filter((a) => d.actions[a]).map((a) => `${a} ${d.actions[a]}`).join(', ')}`] };
+}
+const CREW_TYPES = ['Assassins', 'Bravos', 'Cult', 'Hawkers', 'Shadows', 'Smugglers'];
+const CREW_NAMES = ['The Lampblacks', 'The Ninth Bell', 'Red Sashes', 'The Gilded Rats', 'Silver Nails', 'The Grey Hands', 'Saltwater Saints', 'The Night Ledger'];
+function fitdcrew(base, rnd) {
+  const d = structuredClone(base);
+  d.name = pick(rnd, CREW_NAMES); d.type = pick(rnd, CREW_TYPES); d.reputation = pick(rnd, ['Ambitious', 'Brutal', 'Daring', 'Honourable', 'Professional', 'Savvy', 'Subtle', 'Strange']);
+  d.coin = 2;
+  return { data: d, log: [`${d.name}: ${d.type}, ${d.reputation}`] };
+}
+
+export const GENERATORS = { dnd5e, coc7, traveller, tftl, cpr: cyberpunk, swade: savage, generic, fate, yze: yzeGen, '2d20': twod20, fitd, fitdcrew, lasers, honeyheist, risus };
 
 export function generate(system, blank, rnd = cryptoRnd) {
   const gen = GENERATORS[system] || generic;

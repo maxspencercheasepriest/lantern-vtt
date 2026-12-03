@@ -205,6 +205,24 @@ export function renderRollCard(m) {
       extras.push(`<span class="flag ${hits ? '' : 'bad'}">${['Failure', 'Success, with a complication', 'Success', 'Critical success'][Math.min(3, hits)]}</span>`);
       if (insight) extras.push(`<span class="flag neutral" title="You rolled your number exactly">✦ Insight${insight > 1 ? ` ×${insight}` : ''}: ask the GM a question</span>`);
       if (hits >= 3) cardCls = 'crit';
+    } else if (check.type === 'fitd' || check.type === 'resist' || check.type === 'engage') {
+      // Forged in the Dark: the highest die (the lowest of two at zero dice); two 6s = critical
+      const all = (r.parts || []).flatMap((p) => p.dice || []);
+      const zero = check.target === 1;
+      const six = zero ? 0 : all.filter((d) => d.value === 6).length;
+      const top = t;
+      if (check.type === 'resist') {
+        const cost = six >= 2 ? -1 : 6 - top;
+        extras.push(`<span class="flag ${cost > 0 ? 'neutral' : ''}">${cost < 0 ? 'Critical: clear 1 stress' : cost === 0 ? 'No stress' : `Take ${cost} stress`}</span>`);
+      } else {
+        const words = check.type === 'engage'
+          ? ['Desperate start', 'Risky start', 'Controlled start', 'Critical: exceptional start']
+          : ['Bad outcome', 'Partial success', 'Full success', 'Critical success'];
+        const i = six >= 2 ? 3 : top === 6 ? 2 : top >= 4 ? 1 : 0;
+        extras.push(`<span class="flag ${i === 0 ? 'bad' : ''}">${words[i]}</span>`);
+        if (i === 3) cardCls = 'crit';
+      }
+      if (zero) extras.push('<span class="muted small">zero dice: lowest of 2</span>');
     } else if (check.type === 'tn') {
       extras.push(t >= check.target ? `<span class="flag">Makes ${check.target}</span>` : `<span class="flag bad">Short of ${check.target}</span>`);
     } else if (check.type === 'd20') {

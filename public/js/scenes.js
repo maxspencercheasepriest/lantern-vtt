@@ -9,6 +9,8 @@ let socket;
 let scenes = { list: [], active: null, view: null };
 const COLLAPSE_KEY = 'lantern.scenebar.collapsed';
 const err = (e) => toast(e.message, true);
+/** The campaign's scenes ({ id, name }) and the one the GM is looking at (the token designer's "Put in"). */
+export const sceneChoices = () => ({ list: scenes.list || [], current: scenes.view || scenes.active });
 
 export function initScenes(s) {
   socket = s;

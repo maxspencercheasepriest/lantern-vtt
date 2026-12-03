@@ -27,6 +27,7 @@ import { simulateThrow } from './dicesim.js';
 import { unpackModule } from './modulefile.js';
 import { cleanDiceStyle, FINISHES, materialsIn, cleanDiceSets } from './shared/dicestyle.js';
 import { cleanTokenLib } from './shared/tokenstyle.js';
+import { sortArt, cleanArtIndex, MAX_ART as ART_MAX, MAX_COLLECTIONS as ART_COLLECTIONS } from './shared/tokenart.js';
 import { okTheme } from './shared/themes.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
@@ -932,10 +933,87 @@ export function startServer(opts = {}) {
       if (!pluginsOf(room).includes(key)) { room.settings.plugins = [...pluginsOf(room), key].slice(-20); sendPlugins(room); sendSettings(room); sendProps(room); save(room); }
     },
   };
+  // ---------- token art library (the GM brings their own token packs; the token designer offers them) ----------
+  // A zip of pictures is unpacked into DATA_DIR/token-art/files/<sha1>.<ext> (the same picture twice is kept once)
+  // and listed in DATA_DIR/token-art/index.json, sorted by genre (shared/tokenart.js). Server-wide: any game here.
+  const ART_DIR = path.join(DATA_DIR, 'token-art');
+  const ART_FILES = path.join(ART_DIR, 'files');
+  fs.mkdirSync(ART_FILES, { recursive: true });
+  let artIndex = (() => { try { return cleanArtIndex(JSON.parse(fs.readFileSync(path.join(ART_DIR, 'index.json'), 'utf8'))); } catch { return cleanArtIndex({}); } })();
+  const saveArt = () => fs.writeFileSync(path.join(ART_DIR, 'index.json'), JSON.stringify(artIndex));
+  const ART_LIMITS = { bytes: 700 * 1024 * 1024, picture: 25 * 1024 * 1024 };
+  const tokenArt = {
+    index: () => artIndex,
+    /** Unpack a zip into a new collection. Returns { collection, added, skipped }. */
+    add(buf, { name = '', credit = '', link = '' } = {}) {
+      if (artIndex.collections.length >= ART_COLLECTIONS) throw new Error(`That's ${ART_COLLECTIONS} collections already: remove one first`);
+      let files;
+      try {
+        files = unzipSync(buf instanceof Uint8Array ? buf : new Uint8Array(buf), {
+          filter: (f) => !/(^|\/)(__MACOSX|\.)/.test(f.name) && /\.(png|jpe?g|webp|gif)$/i.test(f.name) && f.originalSize <= ART_LIMITS.picture,
+        });
+      } catch { throw new Error("That zip couldn't be opened. Try making it again."); }
+      const id = crypto.randomBytes(8).toString('hex');
+      const have = new Set(artIndex.items.map((t) => t.file));
+      const items = [];
+      let skipped = 0;
+      for (const p of Object.keys(files).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
+        const kind = imageKind(files[p]);
+        if (!kind) { skipped++; continue; }
+        if (artIndex.items.length + items.length >= ART_MAX) { skipped++; continue; }
+        const hash = crypto.createHash('sha1').update(files[p]).digest('hex').slice(0, 24);
+        const file = `${hash}.${kind}`;
+        if (items.some((t) => t.file === file)) { skipped++; continue; }
+        if (!have.has(file)) fs.writeFileSync(path.join(ART_FILES, file), files[p]);
+        items.push({ id: crypto.randomBytes(8).toString('hex'), c: id, file, ...sortArt(p) });
+      }
+      if (!items.length) throw new Error('No pictures (PNG, JPG, WebP or GIF) in that zip');
+      const top = Object.keys(files)[0]?.split('/')[0] || '';
+      const collection = { id, name: str(name, 60) || str(top.replace(/[_-]+/g, ' '), 60) || 'Token art', credit: str(credit, 200), link: str(link, 200), at: Date.now() };
+      artIndex = cleanArtIndex({ collections: [...artIndex.collections, collection], items: [...artIndex.items, ...items] });
+      saveArt();
+      log(`token art: added ${items.length} pictures as "${collection.name}"`);
+      return { collection, added: items.length, skipped };
+    },
+    /** Take a collection away (and its pictures that no other collection has). */
+    remove(id) {
+      if (!artIndex.collections.some((c) => c.id === id)) throw new Error('No such collection');
+      const gone = artIndex.items.filter((t) => t.c === id);
+      artIndex = cleanArtIndex({ collections: artIndex.collections.filter((c) => c.id !== id), items: artIndex.items.filter((t) => t.c !== id) });
+      saveArt();
+      const kept = new Set(artIndex.items.map((t) => t.file));
+      for (const t of gone) if (!kept.has(t.file)) fs.rm(path.join(ART_FILES, t.file), { force: true }, () => {});
+    },
+  };
+  app.use('/token-art', express.static(ART_FILES, { maxAge: '30d', immutable: true, index: false }));
+  // who may add or remove art: the add-on decides (Lantern Plus: admins), else any GM
+  const artManager = (t) => (addon?.canManageArt ? !!addon.canManageArt(t.name) : t.isGM);
+  app.get('/api/token-art', (req, res) => {
+    const t = uploadTokens.get(req.get('x-upload-token') || String(req.query.t || ''));
+    if (!t) return res.status(401).json({ error: 'Not joined' });
+    res.set('Cache-Control', 'no-cache').json({ ...artIndex, canManage: artManager(t) });
+  });
+  const artUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: ART_LIMITS.bytes, files: 1 } });
+  app.post('/api/token-art', (req, res, next) => {
+    const t = uploadTokens.get(req.get('x-upload-token'));
+    if (!t) return res.status(401).json({ error: 'Not joined' });
+    if (!artManager(t)) return res.status(403).json({ error: "Only the server's admins can add token art" });
+    next();
+  }, artUpload.single('file'), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Choose a .zip of token pictures' });
+    try { res.json(tokenArt.add(req.file.buffer, req.body || {})); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/token-art/:id/delete', (req, res) => {
+    const t = uploadTokens.get(req.get('x-upload-token'));
+    if (!t) return res.status(401).json({ error: 'Not joined' });
+    if (!artManager(t)) return res.status(403).json({ error: "Only the server's admins can remove token art" });
+    try { tokenArt.remove(String(req.params.id)); res.json({ ok: true }); } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   const core = {
     app, express, multer, log, opts, VERSION, STAMP, versioned, stampPage, gamePlugins, DATA_DIR, UPLOAD_DIR, ROOMS_DIR, PORT, GM_PASSWORD, RULESETS,
     rooms, getRoom, save, persisted, normalPage, sendPage, sendSheets, sendLibraryAll, listCampaigns, slugOf,
-    okRoomId, str, uid, safeEqual, cleanSheetData, canEditSheet,
+    okRoomId, str, uid, safeEqual, cleanSheetData, canEditSheet, tokenArt,
     get library() { return library; },
     get io() { return io; },
   };
@@ -1833,11 +1911,15 @@ export function startServer(opts = {}) {
 
     // ----- tokens -----
     socket.on('token:add', gmOnly((p, ack) => {
-      const sc = myScene();
-      const t = cleanToken({ size: 1, color: '#c0392b', label: '', owners: [], hidden: false, image: null, sheetId: null, ...p }, { id: uid() });
+      // straight into another scene (the token designer's "Put in a scene"): the middle of its map unless told where
+      const other = typeof p.sceneId === 'string' ? room.scenes.find((x) => x.id === p.sceneId) : null;
+      const sc = other || myScene();
+      if (other && !('x' in p)) p = { ...p, x: (sc.map.width || 1000) / 2, y: (sc.map.height || 1000) / 2 };
+      const { sceneId, ...rest } = p;
+      const t = cleanToken({ size: 1, color: '#c0392b', label: '', owners: [], hidden: false, image: null, sheetId: null, ...rest }, { id: uid() });
       sc.tokens.push(t);
       updateExplored(sc);
-      sendScene(room); save(room); ok(ack, { id: t.id });
+      sendScene(room); if (other) sendSceneList(room); save(room); ok(ack, { id: t.id });
     }));
     // drag a character sheet onto the map: a token linked to it (players can place their own sheet)
     socket.on('token:from-sheet', guard((p, ack) => {

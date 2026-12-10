@@ -160,7 +160,7 @@ function previouslyHtml(p, { canEdit, banner }) {
   }
   const f = r.facts || {};
   return `<section class="cp-prev">
-    <div class="cp-prev-head"><div><span class="muted small">Previously on</span><h2>${esc(titleOf(p))}</h2><span class="muted small">${esc(dayName(r.day))}${f.players?.length ? ` · ${esc(f.players.filter((x) => !x.gm).map((x) => x.name).join(', '))}` : ''}</span></div>
+    <div class="cp-prev-head"><div><span class="muted small">Previously on</span><h2>${esc(titleOf(p))}</h2><span class="muted small">${esc(dayName(r.day))}${f.players?.some((x) => !x.gm) ? ` · ${esc(f.players.filter((x) => !x.gm).map((x) => x.name).join(', '))}` : ''}</span></div>
       <span class="grow"></span>${canEdit ? `<button class="btn" data-a="recap">Edit</button><button class="btn primary" data-a="playrecap" title="Show it to everyone at the table, like the start of a TV episode">▶ Play the intro</button>` : ''}</div>
     ${f.scenes?.length ? `<div class="cp-trail">${f.scenes.map((x) => `<span class="cp-chip">${esc(x)}</span>`).join('<span class="muted">→</span>')}</div>` : ''}
     <div class="md cp-prev-text">${renderMarkdown(r.text)}</div>

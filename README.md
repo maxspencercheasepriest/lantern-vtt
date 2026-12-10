@@ -532,6 +532,40 @@ Lay a TV flat on the table, put your minis on it, and Lantern shows the map at t
 
 Handouts you show come up big on the TV, and the 3D dice, the screen glow from cues and the *Previously on…* intro all show there. The link carries its own key: **New link** makes a new one and sends any old display away. The TV doesn't count as a player.
 
+### Devices and the device API
+
+Gadgets on your network can follow a game and, with the control key, run it: a Cardputer as a GM remote, ESP32 e-ink name tents, a dice tower with a button, Bitfocus Companion (so a Stream Deck gets buttons), Home Assistant or Node-RED. Open **Scene tab ▸ 🔌 Devices and the device API…** (GM). They only ever get what every player can see: no secret rolls, hidden tokens or whispers.
+
+- **Two keys per game.** *Listen* gets events and the state of play; *Control* can also run commands. **New keys** cuts off every gadget using the old ones.
+- **Live events:** `GET /api/device/<game>/events?key=…` is a stream (Server-Sent Events): each event is a line `data: {json}`. Types: `roll` (who, label, total, crit, fumble, natural), `combat` (active, round, whose turn, order), `party` (each player's token and its health), `players` (who's at the table), `scene`, `handout`, `cue`, `mood`, `flash`, `clocks`, and `hello` when you connect.
+- **What's going on now:** `GET /api/device/<game>/state?key=…` answers with all of that in one go, for gadgets that would rather check every few seconds.
+- **Commands:** `POST /api/device/<game>?key=<control key>` with JSON: `{"action":"cue","name":"Combat!"}`, `{"action":"next"}` / `"prev"` (combat turns), `{"action":"roll","expr":"1d20","label":"Dice tower","from":"Tower"}`, `{"action":"say","text":"The radio crackles","from":"Radio"}`, `{"action":"handout","name":"The diary"}`, `{"action":"mood","color":"#d81e1e","bri":80,"fx":"pulse"}`, `{"action":"flash"}`, `{"action":"clear"}`, `{"action":"ping"}`. The key can also go in an `x-lantern-key` header. 30 commands per 10 seconds at most.
+- **Webhooks:** add up to five addresses and Lantern POSTs every event to them as JSON. **Send a test event** checks they work.
+
+Try it from a terminal:
+
+```
+curl -N "http://192.168.1.20:3000/api/device/my-game/events?key=LISTENKEY"
+curl -X POST "http://192.168.1.20:3000/api/device/my-game?key=CONTROLKEY" -H "content-type: application/json" -d '{"action":"cue","name":"Combat!"}'
+```
+
+**Home Assistant:** make an automation with a *Webhook* trigger, paste its address into Lantern's webhooks, and test the event in a condition, e.g. turn the smoke machine's plug on for 10 seconds when combat starts:
+
+```yaml
+trigger: { platform: webhook, webhook_id: lantern, local_only: true }
+condition: "{{ trigger.json.type == 'combat' and trigger.json.combat.active and trigger.json.combat.round == 1 }}"
+action:
+  - service: switch.turn_on
+    target: { entity_id: switch.smoke_machine }
+  - delay: 10
+  - service: switch.turn_off
+    target: { entity_id: switch.smoke_machine }
+```
+
+**Stream Deck (Bitfocus Companion):** add the *Generic HTTP* connection, and give each button a POST to the commands address with a body like `{"action":"next"}`.
+
+**An ESP32 or Cardputer:** read `/state` every couple of seconds with `HTTPClient` and ArduinoJson, or keep `/events` open and handle each `data:` line; send commands with an HTTP POST. Use the computer's address on your network (the window shows it), not `localhost`.
+
 ### Handouts
 
 **Library → Handouts** (GM only) keeps the pictures you'll show your players: letters, photographs, newspaper cuttings, telegrams.

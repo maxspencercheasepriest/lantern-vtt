@@ -1178,3 +1178,16 @@ body.td-idle .td-hint { opacity: 0; }
 .td-handout figure { margin: 0; max-width: 80vw; max-height: 80vh; text-align: center; }
 .td-handout img { max-width: 80vw; max-height: 74vh; box-shadow: 0 20px 80px #000; border-radius: 4px; }
 .td-handout figcaption { color: #f3ead8; font: 18px Georgia, serif; margin-top: 10px; }
+
+/* ---------- the Devices window (devicesui.js) ---------- */
+.dev-win { display: grid; gap: 8px; align-content: start; }
+.dev-win h4 { margin: 10px 0 2px; }
+.dev-key { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.dev-key code, .dev-url code { background: #0c0c0e; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
+.dev-url { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+.dev-url span { grid-column: 1 / -1; color: var(--muted); }
+.dev-url code { overflow-x: auto; white-space: nowrap; }
+.dev-help pre { background: #0c0c0e; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; overflow-x: auto; }
+.dev-hooks { display: grid; gap: 6px; }
+.dev-hooks input { width: 100%; }
+.dev-win .wrap { flex-wrap: wrap; gap: 6px; align-items: center; }

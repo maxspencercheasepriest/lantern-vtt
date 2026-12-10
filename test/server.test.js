@@ -550,7 +550,8 @@ test('the campaign page: the GM page, write-ups and replies, who has played', as
     assert.match((await emit(other, 'page:log:edit', { id, text: 'Rewritten' })).error, /writer or the GM/);
     assert.ok((await emit(pl, 'page:log:edit', { id, text: 'We bailed out over the Black Forest.' })).ok);
     assert.ok((await emit(other, 'page:reply', { id, text: 'And lost the radio.' })).ok);
-    page = next(pl, 'page');
+    // wait for the page with both replies (the first reply's update can still be on its way)
+    page = new Promise((r) => { const f = (x) => { if (x.log.find((y) => y.id === id)?.replies.length === 2) { pl.off('page', f); r(x); } }; pl.on('page', f); });
     await emit(gm, 'page:reply', { id, text: 'Nice write-up' });
     pg = await page;
     const e = pg.log.find((x) => x.id === id);
@@ -1332,4 +1333,85 @@ test('recap, table display and deleting a campaign', async () => {
     const bin = fs.readdirSync(path.join(dataDir, 'deleted'));
     assert.ok(bin.some((d) => d.startsWith('tvgame-') && fs.existsSync(path.join(dataDir, 'deleted', d, 'tvgame.json'))));
   } finally { gm.close(); pl.close(); tv.close(); }
+});
+
+test('device API: keys, the live stream, state, commands and webhooks', async () => {
+  const http = await import('node:http');
+  const hooked = [];
+  const hookSrv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { hooked.push(JSON.parse(b)); res.end('ok'); }); });
+  await new Promise((r) => hookSrv.listen(0, '127.0.0.1', r));
+  const gm = client(), pl = client();
+  const ac = new AbortController();
+  try {
+    await emit(gm, 'join', { room: 'gadgets', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'gadgets', name: 'Portia' });
+    assert.equal((await emit(pl, 'device:info', {})).error, 'GM only');
+    const info = await emit(gm, 'device:info', {});
+    const { listen, control } = info.keys;
+    assert.ok(listen && control && listen !== control);
+    const api = `${URL}/api/device/gadgets`;
+    assert.equal((await fetch(`${api}/state`)).status, 401);
+    assert.equal((await fetch(`${api}/state?key=${listen}`)).status, 200);
+    assert.equal((await fetch(`${URL}/api/device/nogame/state?key=${listen}`)).status, 404);
+    // the listening key can't send commands
+    const post = (key, body) => fetch(`${api}?key=${key}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await post(listen, { action: 'ping' })).status, 403);
+
+    // webhooks
+    assert.ok((await emit(gm, 'device:webhooks', { webhooks: [`http://127.0.0.1:${hookSrv.address().port}/hook`] })).ok);
+    assert.match((await emit(gm, 'device:webhooks', { webhooks: ['ftp://x'] })).error, /http/);
+
+    // the stream
+    const res = await fetch(`${api}/events?key=${listen}`, { signal: ac.signal });
+    assert.equal(res.headers.get('content-type'), 'text/event-stream');
+    const reader = res.body.getReader();
+    let buf = '';
+    const events = [];
+    const pump = (async () => {
+      for (;;) {
+        const { value, done } = await reader.read().catch(() => ({ done: true }));
+        if (done) return;
+        buf += new TextDecoder().decode(value);
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); const m = /^data: (.*)$/m.exec(chunk); if (m) events.push(JSON.parse(m[1])); }
+      }
+    })();
+    const waitFor = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { const e = events.find(fn); if (e) return e; await new Promise((r) => setTimeout(r, 30)); } throw new Error('event never came'); };
+    assert.equal((await waitFor((e) => e.type === 'hello')).level, 'listen');
+
+    // a public roll arrives; a secret one doesn't
+    await emit(pl, 'roll:digital', { expr: '1d20', label: 'Spot Hidden' });
+    await emit(pl, 'roll:digital', { expr: '1d20', label: 'Sneaky', visibility: 'gm' });
+    assert.equal((await waitFor((e) => e.type === 'roll')).roll.label, 'Spot Hidden');
+
+    // commands with the control key
+    const r = await (await post(control, { action: 'roll', expr: '2d6', label: 'Dice tower', from: 'Tower' })).json();
+    assert.ok(r.ok && r.roll.total >= 2 && r.roll.who === 'Tower');
+    const chatP = new Promise((res2) => pl.on('chat', (m) => m.kind === 'text' && res2(m)));
+    assert.ok((await (await post(control, { action: 'say', text: 'The radio crackles', from: 'Radio' })).json()).ok);
+    assert.equal((await chatP).text, 'The radio crackles');
+    const moodP = next(pl, 'mood');
+    assert.ok((await (await post(control, { action: 'mood', color: '#d81e1e', fx: 'pulse' })).json()).ok);
+    assert.equal((await moodP).color, '#d81e1e');
+    await waitFor((e) => e.type === 'mood');
+    assert.match((await (await post(control, { action: 'cue', name: 'nope' })).json()).error, /No cue/);
+    await emit(gm, 'cues:save', { cue: { name: 'Combat!', actions: [{ type: 'lights.flash', color: '#ffffff' }] } });
+    assert.ok((await (await post(control, { action: 'cue', name: 'combat!' })).json()).ok);
+    await waitFor((e) => e.type === 'cue' && e.name === 'Combat!');
+    assert.match((await (await post(control, { action: 'next' })).json()).error, /hasn’t started/);
+    assert.match((await (await post(control, { action: 'dance' })).json()).error, /Unknown action/);
+
+    // the webhook got events too
+    const t0 = Date.now();
+    while (!hooked.some((e) => e.type === 'roll') && Date.now() - t0 < 3000) await new Promise((r2) => setTimeout(r2, 30));
+    assert.ok(hooked.some((e) => e.type === 'roll' && e.game === 'gadgets'));
+    assert.ok(!hooked.some((e) => e.roll?.label === 'Sneaky'), 'secret rolls stay secret');
+
+    // new keys cut off the old ones
+    const fresh = await emit(gm, 'device:keys:new', {});
+    assert.notEqual(fresh.keys.control, control);
+    assert.equal((await post(control, { action: 'ping' })).status, 401);
+    ac.abort();
+    await pump;
+  } finally { ac.abort(); gm.close(); pl.close(); hookSrv.close(); }
 });

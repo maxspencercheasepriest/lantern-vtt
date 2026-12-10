@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { Server } from 'socket.io';
@@ -32,6 +33,7 @@ import { okTheme } from './shared/themes.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { HueLights } from './lights.js';
+import { DeviceHub, rollView, combatView, partyView, clocksView, cleanWebhooks, ACTIONS as DEVICE_ACTIONS } from './devices.js';
 import { buildRecap, sessionDays, defaultDay, cleanRecap } from './shared/recap.js';
 import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
 import { cleanCardDesign } from './shared/cards.js';
@@ -122,6 +124,7 @@ export function startServer(opts = {}) {
   const log = opts.quiet ? () => {} : console.log;
   const ROOMS_DIR = path.join(DATA_DIR, 'rooms');
   const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+  const devices = new DeviceHub({ log: (m) => log(m), ...(opts.deviceFetch && { fetchImpl: opts.deviceFetch }) });
   const lights = new HueLights(DATA_DIR, { log: (m) => console.log(m), ...(opts.hueRequest && { request: opts.hueRequest }), ...(opts.hueFetch && { fetchImpl: opts.hueFetch }) });
   const freeMusic = new FreeMusic(DATA_DIR, { fetchImpl: opts.freeMusicFetch || globalThis.fetch, log: (m) => console.log(m) });
   const CHAT_LIMIT = 500;
@@ -228,7 +231,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -291,6 +294,7 @@ export function startServer(opts = {}) {
       const file = path.join(ROOMS_DIR, `${id}.json`);
       if (!fs.existsSync(file)) { fs.mkdirSync(ROOMS_DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(persisted(room))); }
     }
+    devices.close(id);
     return binCampaign(DATA_DIR, id);
   }
 
@@ -367,6 +371,7 @@ export function startServer(opts = {}) {
     room.sceneTimer = setTimeout(() => {
       room.sceneTimer = null;
       for (const s of room.sockets) s.emit('scene', sceneFor(room, s.data));
+      devices.changed(room, 'party', partyView(activeScene(room)));
     }, 33);
   }
   function sendSheets(room) {
@@ -379,6 +384,7 @@ export function startServer(opts = {}) {
   function sendPresence(room) {
     const users = [...room.sockets].filter((s) => !s.data?.display).map((s) => ({ name: s.data.name, isGM: s.data.isGM, color: s.data.color, av: !!room.av?.has(s.id) }));
     for (const s of room.sockets) s.emit('presence', users);
+    devices.changed(room, 'players', users.map((u) => ({ name: u.name, gm: u.isGM })));
     markPlayed(room);
   }
   // A day counts as a session for everyone there when at least two people are in the game together
@@ -433,6 +439,7 @@ export function startServer(opts = {}) {
   }
   function sendCombat(room) {
     for (const s of room.sockets) s.emit('combat', combatFor(room.combat, s.data));
+    devices.changed(room, 'combat', combatView(combatFor(room.combat, { isGM: false })));
   }
   function sendNotes(room) {
     for (const s of room.sockets) s.emit('notes', room.notes.filter((n) => noteVisible(n, s.data)));
@@ -461,6 +468,7 @@ export function startServer(opts = {}) {
   const clocksFor = (room, isGM) => (room.clocks || []).filter((c) => isGM || !c.secret);
   function sendClocks(room) {
     for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
+    devices.changed(room, 'clocks', clocksView(room.clocks));
   }
   // table displays (TVs and second screens): their size in inches, for the GM's frame on the map
   const displaysOf = (room) => [...room.sockets].filter((s) => s.data?.display).map((s) => ({ id: s.id, ...(s.data.size || {}) }));
@@ -472,9 +480,10 @@ export function startServer(opts = {}) {
   }
   const sendLights = (room) => { for (const s of room.sockets) if (s.data?.isGM) s.emit('lights', lights.status()); };
   // the colour glow on everyone's screen (kept so late joiners see it too; not saved)
-  const sendMood = (room) => { if (room) io.to(room.id).emit('mood', room.mood || null); };
+  const sendMood = (room) => { if (!room) return; io.to(room.id).emit('mood', room.mood || null); devices.emit(room, 'mood', { mood: room.mood || null }); };
   /** Run a cue's actions in order. Returns what couldn't be done (a missing track, no lights), for the GM's toast. */
   async function runCue(room, cue) {
+    if (cue.name) devices.emit(room, 'cue', { name: cue.name });
     const a = room.audio;
     const now = Date.now();
     const misses = [];
@@ -520,6 +529,7 @@ export function startServer(opts = {}) {
         }
         case 'lights.flash':
           if (act.screen) io.to(room.id).emit('mood:flash', { color: act.color });
+          devices.emit(room, 'flash', { color: act.color });
           if (lights.ready) lights.flash(act.color).catch(() => {});
           break;
         case 'lights.off':
@@ -642,6 +652,7 @@ export function startServer(opts = {}) {
     throwDice(room, m, who);
     // an add-on can count rolls (Lantern Plus: dice stats and achievements)
     try { addon?.rolled?.({ name: m.from, room: room.id, isGM: !!m.isGM, result: m.result, label: m.label || '', source: m.source, secret: m.visibility !== 'all', ts: m.ts }); } catch (e) { log('add-on rolled:', e.message); }
+    if (m.visibility === 'all' && !(m.to || []).length) devices.emit(room, 'roll', { roll: rollView(m) });
     return postMessage(room, m);
   }
 
@@ -1193,6 +1204,98 @@ export function startServer(opts = {}) {
     if (!out.length) return res.status(400).json({ error: 'No pictures (PNG, JPG, WebP or GIF) in that zip' });
     res.json({ pictures: out });
   });
+
+  // ---------- the device API (devices.js): gadgets follow the game, and with the control key run it ----------
+  const deviceKeysOf = (room) => (room.deviceKeys ||= { listen: crypto.randomBytes(10).toString('hex'), control: crypto.randomBytes(14).toString('hex') });
+  /** The game a device asked for, and what its key allows ('listen' or 'control'), or an HTTP error. */
+  function deviceAccess(req, res, need = 'listen') {
+    const id = String(req.params.room || '').toLowerCase();
+    if (!okRoomId(id) || !(rooms.has(id) || fs.existsSync(path.join(ROOMS_DIR, `${id}.json`)))) { res.status(404).json({ error: 'No game called that' }); return null; }
+    const room = getRoom(id);
+    const key = String(req.query.key || req.get('x-lantern-key') || (req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+    const k = room.deviceKeys;
+    const level = k && key && safeEqual(key, k.control) ? 'control' : k && key && safeEqual(key, k.listen) ? 'listen' : null;
+    if (!level) { res.status(401).json({ error: 'Wrong or missing key: the GM finds the keys in the Scene tab ▸ Devices' }); return null; }
+    if (need === 'control' && level !== 'control') { res.status(403).json({ error: 'That’s the listening key: commands need the control key' }); return null; }
+    return { room, level };
+  }
+  const stateFor = (room) => {
+    const sc = activeScene(room);
+    return {
+      game: room.id, title: normalPage(room.page).title || room.id,
+      scene: { id: sc.id, name: sc.name },
+      players: [...room.sockets].filter((x) => x.data?.name && !x.data.display).map((x) => ({ name: x.data.name, gm: !!x.data.isGM })),
+      combat: combatView(combatFor(room.combat, { isGM: false })),
+      party: partyView(sc), clocks: clocksView(room.clocks), mood: room.mood || null,
+    };
+  };
+  const devCors = (req, res, next) => { res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, x-lantern-key, authorization' }); if (req.method === 'OPTIONS') return res.sendStatus(204); next(); };
+  app.options('/api/device/:room*', devCors);
+  app.get('/api/device/:room/events', devCors, (req, res) => {
+    const a = deviceAccess(req, res); if (!a) return;
+    devices.attach(a.room.id, res, { level: a.level, state: stateFor(a.room) });
+  });
+  app.get('/api/device/:room/state', devCors, (req, res) => {
+    const a = deviceAccess(req, res); if (!a) return;
+    res.set('Cache-Control', 'no-cache').json(stateFor(a.room));
+  });
+  app.post('/api/device/:room', devCors, express.json({ limit: '16kb', type: () => true }), async (req, res) => {
+    const a = deviceAccess(req, res, 'control'); if (!a) return;
+    const { room } = a;
+    // a runaway gadget can't flood the table: 30 commands per 10 seconds per game
+    const now = Date.now();
+    room.devRate = (room.devRate || []).filter((t) => now - t < 10e3);
+    if (room.devRate.length >= 30) return res.status(429).json({ error: 'Too many commands: slow down' });
+    room.devRate.push(now);
+    const p = req.body && typeof req.body === 'object' ? req.body : {};
+    const from = cleanName(p.from) || 'Device';
+    try {
+      switch (p.action) {
+        case 'ping': return res.json({ ok: true, state: stateFor(room) });
+        case 'cue': {
+          const want = str(p.name ?? p.id, 60).trim().toLowerCase();
+          const cue = cleanCues(room.cues, uid).find((c) => c.id === p.id || c.name.toLowerCase() === want);
+          if (!cue) throw new Error('No cue by that name');
+          return res.json({ ok: true, misses: await runCue(room, cue) });
+        }
+        case 'next': case 'prev': {
+          const c = room.combat;
+          if (!c.active) throw new Error('Combat hasn’t started');
+          const lines = nextTurn(c, room.settings.ruleset || 'generic', (sides) => crypto.randomInt(1, sides + 1), p.action === 'prev' ? -1 : 1);
+          const round = lines.filter((l) => /^Round \d+$/.test(l));
+          if (round.length) postMessage(room, { kind: 'text', from: 'Combat', color: '#e8a33d', isGM: true, text: round.join('\n'), visibility: 'all' });
+          sendCombat(room); save(room);
+          return res.json({ ok: true, combat: combatView(combatFor(c, { isGM: false })) });
+        }
+        case 'roll': {
+          const result = await rollExpression(str(p.expr, 120) || '1d20', secureRoll);
+          const m = postRoll(room, { kind: 'roll', from, color: colorFor(from), isGM: false, label: str(p.label, 80), meta: {}, result, source: 'digital', visibility: 'all' }, { name: from, isGM: false });
+          return res.json({ ok: true, roll: rollView(m) });
+        }
+        case 'say': {
+          const text = str(p.text, 500).trim();
+          if (!text) throw new Error('Nothing to say');
+          postMessage(room, { kind: 'text', from, color: colorFor(from), isGM: false, text, visibility: 'all' });
+          return res.json({ ok: true });
+        }
+        case 'handout': {
+          const want = str(p.name ?? '', 120).trim().toLowerCase();
+          const h = (room.handouts || []).find((x) => x.id === p.id || x.name.toLowerCase() === want);
+          if (!h) throw new Error('No handout by that name');
+          if (!h.shown) { h.shown = true; for (const so of room.sockets) if (so.data?.isGM) so.emit('handouts', room.handouts); }
+          devices.emit(room, 'handout', { handout: { caption: h.name, image: h.image } });
+          postMessage(room, { kind: 'handout', from, color: colorFor(from), isGM: true, image: h.image, caption: h.name, width: h.width, height: h.height });
+          return res.json({ ok: true });
+        }
+        case 'mood': return res.json({ ok: true, misses: await runCue(room, cleanCue({ actions: [{ type: 'lights.look', color: p.color, bri: p.bri ?? 70, fx: p.fx, fade: p.fade ?? 1, screen: p.screen !== false }] }, uid)) });
+        case 'flash': return res.json({ ok: true, misses: await runCue(room, cleanCue({ actions: [{ type: 'lights.flash', color: p.color || '#ffffff', screen: p.screen !== false }] }, uid)) });
+        case 'clear': return res.json({ ok: true, misses: await runCue(room, cleanCue({ actions: [{ type: 'lights.clear' }] }, uid)) });
+        default: throw new Error(`Unknown action: try one of ${DEVICE_ACTIONS.join(', ')}`);
+      }
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  /** Where gadgets on the network can reach this server (its LAN addresses on this port). */
+  const lanUrls = () => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${PORT}`).slice(0, 4);
 
   app.post('/api/upload', (req, res, next) => {
     if (!uploadTokens.has(req.get('x-upload-token'))) return res.status(401).json({ error: 'Not joined' });
@@ -1798,6 +1901,7 @@ export function startServer(opts = {}) {
       room.sceneLog = Array.isArray(room.sceneLog) ? room.sceneLog : [];
       if (room.sceneLog.at(-1)?.id !== sc.id) room.sceneLog.push({ id: sc.id, name: str(sc.name, 80), at: Date.now() });
       if (room.sceneLog.length > 300) room.sceneLog.splice(0, room.sceneLog.length - 300);
+      devices.emit(room, 'scene', { scene: { id: sc.id, name: sc.name } });
       socket.data.view = null; // follow the players again
       updateExplored(sc);
       scenesChanged(); ok(ack);
@@ -2722,6 +2826,21 @@ export function startServer(opts = {}) {
       };
       sendScene(room); save(room); ok(ack);
     }));
+    // ----- the device API: keys, webhooks (GM) -----
+    const deviceInfo = () => ({ keys: deviceKeysOf(room), webhooks: room.webhooks || [], lan: lanUrls(), listening: devices.listeners(room.id) });
+    socket.on('device:info', gmOnly((p, ack) => { const info = deviceInfo(); save(room); ok(ack, info); }));
+    socket.on('device:keys:new', gmOnly((p, ack) => {
+      room.deviceKeys = null;
+      devices.close(room.id); // gadgets using the old keys are cut off
+      const info = deviceInfo(); save(room); ok(ack, info);
+    }));
+    socket.on('device:webhooks', gmOnly((p, ack) => { room.webhooks = cleanWebhooks(p.webhooks); save(room); ok(ack, deviceInfo()); }));
+    socket.on('device:test', gmOnly(async (p, ack) => {
+      devices.emit(room, 'hello', { test: true, from: me().name, state: stateFor(room) });
+      await Promise.all((room.webhooks || []).map((w) => devices.queue.get(w.url)).filter(Boolean));
+      ok(ack, { sent: (room.webhooks || []).length, listening: devices.listeners(room.id) });
+    }));
+
     // ----- deleting the campaign (with logins, Lantern Plus does this from Your games, where it also tidies up) -----
     socket.on('room:delete', gmOnly((p, ack) => {
       if (addon?.join) throw new Error('Delete it from Your games');
@@ -2832,6 +2951,7 @@ export function startServer(opts = {}) {
       if (!image) throw new Error('Bad image');
       const kept = (room.handouts || []).find((x) => x.id === p.id);
       if (kept && !kept.shown) { kept.shown = true; sendHandouts(); save(room); }
+      devices.emit(room, 'handout', { handout: { caption: str(p.caption, 160), image } });
       postMessage(room, {
         kind: 'handout', from: me().name, color: me().color, isGM: true,
         image, caption: str(p.caption, 160), width: num(p.width, 0, 0, 20000), height: num(p.height, 0, 0, 20000),

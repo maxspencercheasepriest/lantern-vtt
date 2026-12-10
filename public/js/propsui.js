@@ -23,9 +23,10 @@ export function initProps(s) {
   const file = $('#prop-file');
   const maker = document.createElement('button');
   maker.className = 'btn'; maker.textContent = 'Create prop…'; maker.hidden = true;
-  maker.onclick = () => { if (store.isGM) openPropMaker(upload); };
+  let makerEnabled = false;
+  maker.onclick = () => { if (store.isGM && makerEnabled) openPropMaker(upload); };
   file.parentElement.insertAdjacentElement('afterend', maker);
-  socket.on('props', () => { maker.hidden = !store.isGM; });
+  socket.on('props', (_list, capabilities) => { makerEnabled = capabilities?.maker === true; maker.hidden = !store.isGM || !makerEnabled; });
   $('#prop-file').onchange = (e) => { upload([...e.target.files]); e.target.value = ''; };
 }
 

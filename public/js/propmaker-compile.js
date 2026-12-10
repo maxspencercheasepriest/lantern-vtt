@@ -13,7 +13,7 @@ export const templates = {
   console: {title:'Control panel',theme:'console',blocks:[{type:'counter',label:'Power level',value:'3'},{type:'roll',label:'Diagnostics',value:'1d6'},{type:'chat',label:'Send distress signal',value:'Distress signal transmitted.'}]}
 };
 export function compileProp(draft) {
-  const [bg,fg,border,font] = themes[draft.theme] || themes.terminal;
+  const [bg,fg,border,font] = Object.hasOwn(themes,draft.theme) ? themes[draft.theme] : themes.terminal;
   const body = (draft.blocks || []).slice(0,100).map((b,i)=>{
     const label=escape(b.label), value=escape(b.value), key='maker-'+i;
     switch(b.type){
@@ -33,7 +33,7 @@ function runtime(){
   const write = (k,v) => {try{localStorage.setItem(k,String(v))}catch{memory.set(k,String(v))}};
   for(const el of document.querySelectorAll('[data-counter]')){
     const k=el.dataset.counter, initial=Number(el.dataset.initial);
-    const draw=()=>{el.querySelector('output').textContent=read(k)??initial};
+    const draw=()=>{const raw=read(k);let n=raw??initial;try{const v=JSON.parse(raw);if(v&&typeof v==='object')n=v.n}catch{}el.querySelector('output').textContent=n};
     draw(); window.addEventListener('storage',e=>{if(e.key===k)draw()});
     el.addEventListener('click',async e=>{
       const step=e.target.dataset.step;if(!step)return;
@@ -41,9 +41,6 @@ function runtime(){
         try{const result=await window.lantern.update(k,[{path:'n',add:Number(step)}],JSON.stringify({n:initial}));el.querySelector('output').textContent=result.n}catch{el.querySelector('output').textContent='Update failed'}
       }else{write(k,Number(read(k)??initial)+Number(step));draw()}
     });
-    // Shared counters are JSON objects when running inside Lantern.
-    const sharedDraw=()=>{try{const v=JSON.parse(read(k));if(v&&typeof v==='object')el.querySelector('output').textContent=v.n}catch{}};
-    sharedDraw();window.addEventListener('storage',sharedDraw);
   }
   for(const b of document.querySelectorAll('[data-action]'))b.onclick=async()=>{
     const out=b.parentElement.querySelector('output');

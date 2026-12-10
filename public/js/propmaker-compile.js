@@ -12,11 +12,16 @@ export const templates = {
   dossier: {title:'Case file',theme:'dossier',blocks:[{type:'heading',label:'Subject'},{type:'text',label:'Investigation notes'},{type:'reveal',label:'Open attachment',value:'Additional evidence'}]},
   console: {title:'Control panel',theme:'console',blocks:[{type:'counter',label:'Power level',value:'3'},{type:'roll',label:'Diagnostics',value:'1d6'},{type:'chat',label:'Send distress signal',value:'Distress signal transmitted.'}]}
 };
+export const safeImage = v => /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v || '') ? v : '';
+const colour = (v, fallback) => /^#[0-9a-f]{6}$/i.test(v || '') ? v : fallback;
 export function compileProp(draft) {
-  const [bg,fg,border,font] = Object.hasOwn(themes,draft.theme) ? themes[draft.theme] : themes.terminal;
+  let [bg,fg,border,font] = Object.hasOwn(themes,draft.theme) ? themes[draft.theme] : themes.terminal;
+  bg=colour(draft.background,bg); fg=colour(draft.foreground,fg); border=colour(draft.accent,border);
   const body = (draft.blocks || []).slice(0,100).map((b,i)=>{
     const label=escape(b.label), value=escape(b.value), key='maker-'+i;
     switch(b.type){
+      case 'image': return safeImage(b.value) ? '<figure><img style="max-width:100%;height:auto" src="'+escape(b.value)+'" alt="'+label+'"><figcaption>'+label+'</figcaption></figure>' : '<p>Image not selected</p>';
+      case 'keypad': return '<section data-lock="'+key+'" data-code="'+value+'" data-success="'+escape(b.success || 'Access granted')+'" data-device="'+escape(b.device || '')+'"><b>'+label+'</b><form><input aria-label="Access code" autocomplete="off" type="password" required maxlength="80"><button>Unlock</button></form><output aria-live="polite"></output></section>';
       case 'heading': return '<h2>'+label+'</h2>';
       case 'text': return '<p>'+label+'</p>';
       case 'reveal': return '<details><summary>'+label+'</summary><p>'+value+'</p></details>';
@@ -41,6 +46,16 @@ function runtime(){
         try{const result=await window.lantern.update(k,[{path:'n',add:Number(step)}],JSON.stringify({n:initial}));el.querySelector('output').textContent=result.n}catch{el.querySelector('output').textContent='Update failed'}
       }else{write(k,Number(read(k)??initial)+Number(step));draw()}
     });
+  }
+  for(const el of document.querySelectorAll('[data-lock]')){
+    const k=el.dataset.lock, form=el.querySelector('form'), out=el.querySelector('output');
+    const draw=()=>{if(read(k)==='open'){form.hidden=true;out.textContent=el.dataset.success}else{form.hidden=false;out.textContent='Locked'}};
+    draw();window.addEventListener('storage',e=>{if(e.key===k)draw()});
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(!el.dataset.code||form.querySelector('input').value!==el.dataset.code){out.textContent='Access denied';return}
+      try{if(el.dataset.device&&window.lantern)await window.lantern.device(el.dataset.device,'unlocked');write(k,'open');draw()}catch(e){out.textContent=e.message}
+    };
   }
   for(const b of document.querySelectorAll('[data-action]'))b.onclick=async()=>{
     const out=b.parentElement.querySelector('output');

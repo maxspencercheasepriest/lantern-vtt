@@ -788,7 +788,7 @@ export function startServer(opts = {}) {
       return { ...c, pages };
     }).filter((c) => viewer.isGM || c.pages.length);
   }
-  function sendProps(room) { for (const s of room.sockets) s.emit('props', propsFor(room, s.data)); }
+  function sendProps(room) { for (const s of room.sockets) s.emit('props', propsFor(room, s.data), { maker: addon?.propMaker === true }); }
   /** Who's asking, from the key in the URL; and is this collection theirs to see? */
   function propAccess(req, res) {
     const who = propKeys.get(req.params.key);
@@ -1723,7 +1723,7 @@ export function startServer(opts = {}) {
       socket.emit('notes', room.notes.filter((n) => noteVisible(n, me())));
       socket.emit('audio', { ...room.audio, serverNow: Date.now() });
       socket.emit('plugins', pluginsFor(room));
-      socket.emit('props', propsFor(room, me()));
+      socket.emit('props', propsFor(room, me()), { maker: addon?.propMaker === true });
       if (me().isGM) socket.emit('handouts', room.handouts || []);
       if (me().isGM) socket.emit('gmlib', { tables: room.tables, npcs: room.npcs });
       if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); socket.emit('displays', displaysOf(room)); }

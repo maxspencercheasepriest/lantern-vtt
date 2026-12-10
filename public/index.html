@@ -368,6 +368,22 @@
           <button id="fog-reset-explored" class="btn ghost">Forget explored areas</button>
         </div>
 
+        <h3>Table display <span class="muted small">— a TV on the table, or a second screen</span></h3>
+        <div id="table-display" class="table-display-box">
+          <p class="muted small">Shows the players' view with no buttons, at true size once it's calibrated (one square = one inch), so minis stand on it. The dashed frame on your map is what it shows.</p>
+          <div class="row wrap">
+            <button class="btn primary" data-td="open">📺 Open table display</button>
+            <button class="btn" data-td="copy" title="For a TV with its own computer or browser">Copy its link</button>
+          </div>
+          <div class="row wrap">
+            <button class="btn" data-td="move" data-needs-display title="Then drag on the map">✥ Move the frame</button>
+            <button class="btn" data-td="here" data-needs-display>⌖ Show what I'm looking at</button>
+            <button class="btn" data-td="rotate" data-needs-display title="Turn it to face the players">⟳ Turn 90°</button>
+          </div>
+          <p class="muted small" id="table-display-status"></p>
+          <button class="linkish small" data-td="fresh" title="Sends any open table display away">New link (if an old one got out)</button>
+        </div>
+
         <h3>Theme</h3>
         <select id="game-theme" style="width:100%" aria-label="The game's theme"></select>
         <p class="muted small">Artwork round the map and on the campaign page, for everyone at the table. The Dice tab offers dice to match.</p>

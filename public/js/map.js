@@ -33,6 +33,10 @@ let fitted = false;
 const diceHidden = new Set();
 export function setDiceHidden(ids, on) { for (const id of ids) on ? diceHidden.add(id) : diceHidden.delete(id); requestDraw(); }
 /** Where the map is on screen and how it's zoomed (screen = world * zoom + x/y, relative to the canvas). */
+// the table display sets the view itself (true size, from its calibration), and nobody pans or zooms it
+let viewLock = null;
+export function lockView(fn) { viewLock = fn; requestDraw(); }
+let frameDrag = null; // the GM dragging the table display's frame: { dx, dy, x, y }
 export function mapView() { return canvas ? { ...view, rect: canvas.getBoundingClientRect() } : null; }
 /** Could this person see the token right now (not hidden, not under fog)? */
 export function tokenVisible(id) {
@@ -231,6 +235,7 @@ function zoomAt(sx, sy, factor) {
 }
 
 function wheel(e) {
+  if (store.display) return;
   e.preventDefault();
   const r = canvas.getBoundingClientRect();
   if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
@@ -342,6 +347,16 @@ function touchUp(e) {
 
 let lastMoveSent = 0;
 function down(e) {
+  if (store.display) return;
+  if (tool === 'tableframe' && store.isGM) {
+    const f = tableFrame();
+    const { sx, sy } = local(e);
+    const p = toWorld(sx, sy);
+    if (!f) { toast('Open the table display first (Scene tab)', true); return; }
+    canvas.setPointerCapture?.(e.pointerId);
+    frameDrag = { dx: p.x - f.x, dy: p.y - f.y, x: f.x, y: f.y, rot: f.rot };
+    return;
+  }
   if (!store.scene) return;
   canvas.setPointerCapture(e.pointerId);
   if (touchDown(e)) return;
@@ -392,6 +407,13 @@ function down(e) {
 }
 
 function move(e) {
+  if (frameDrag) {
+    const { sx, sy } = local(e);
+    const p = toWorld(sx, sy);
+    frameDrag.x = p.x - frameDrag.dx; frameDrag.y = p.y - frameDrag.dy;
+    requestDraw();
+    return;
+  }
   if (touchMove(e)) return;
   if (!action) {
     if (tool === 'walls' && chaining()) { const { sx, sy } = local(e); wallHover(toWorld(sx, sy), view.zoom, e); requestDraw(); }
@@ -429,6 +451,12 @@ function move(e) {
 }
 
 function up(e) {
+  if (frameDrag) {
+    const { x, y, rot } = frameDrag;
+    frameDrag = null;
+    call(socket, 'table:set', { sceneId: store.scene?.id, x, y, rot }).catch((er) => toast(er.message, true));
+    return;
+  }
   if (touchUp(e)) return;
   if (!action) return;
   const a = action;
@@ -461,6 +489,7 @@ function up(e) {
 }
 
 function dbl(e) {
+  if (store.display) return;
   if (tool === 'walls') { endChain(); return; }
   const { sx, sy } = local(e);
   const w = toWorld(sx, sy);
@@ -510,6 +539,7 @@ function draw() {
   ctx.clearRect(0, 0, W, H);
   const m = map();
   if (!m) return;
+  if (viewLock) Object.assign(view, viewLock(canvas.clientWidth, canvas.clientHeight, m));
   ctx.setTransform(dpr * view.zoom, 0, 0, dpr * view.zoom, dpr * view.x, dpr * view.y);
   const z = view.zoom;
   reportView();
@@ -724,7 +754,43 @@ function draw() {
     ctx.restore();
   }
 
+  // where the table display is looking (GM): a dashed frame the size of the TV, in real squares
+  if (store.isGM && store.displays?.length) renderTableFrames(z, m);
+
   if (animating) requestDraw();
+}
+
+/** The table display's footprint on the map, so the GM can see what's on the TV (and drag it with the 📺 tool). */
+export function tableFrame(m = map()) {
+  const sc = store.scene;
+  if (!m || !sc) return null;
+  const t = frameDrag || sc.table || {};
+  const d = (store.displays || []).find((x) => x.inW && x.inH);
+  if (!d) return null;
+  const w = d.inW * m.gridSize, h = d.inH * m.gridSize;
+  const x = t.x ?? m.width / 2, y = t.y ?? m.height / 2;
+  return { x, y, w, h, rot: t.rot || 0, calibrated: d.calibrated };
+}
+function renderTableFrames(z, m) {
+  const f = tableFrame(m);
+  if (!f) return;
+  ctx.save();
+  ctx.strokeStyle = tool === 'tableframe' ? '#f3c26b' : '#f3c26baa';
+  ctx.lineWidth = 3 / z;
+  ctx.setLineDash([14 / z, 8 / z]);
+  ctx.strokeRect(f.x - f.w / 2, f.y - f.h / 2, f.w, f.h);
+  ctx.setLineDash([]);
+  // the TV's bottom edge (where its "down" is), a little bar
+  const ang = (f.rot * Math.PI) / 180;
+  ctx.translate(f.x, f.y);
+  ctx.rotate(-ang);
+  const halfH = (f.rot % 180 ? f.w : f.h) / 2;
+  ctx.fillStyle = '#f3c26b';
+  ctx.fillRect(-40 / z, halfH - 6 / z, 80 / z, 6 / z);
+  ctx.font = `600 ${13 / z}px "IBM Plex Sans", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(f.calibrated ? '📺 Table' : '📺 Table (not calibrated yet)', 0, halfH - 12 / z);
+  ctx.restore();
 }
 
 const initials = (s) => (s || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';

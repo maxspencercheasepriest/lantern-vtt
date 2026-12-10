@@ -1,12 +1,12 @@
 // Lantern VTT desktop shell: a launcher to host or join a game, the table window,
 // a Bluetooth picker for GoDice, and local storage for settings and campaigns.
-import { app, BrowserWindow, ipcMain, Menu, shell, dialog, net, systemPreferences } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, shell, dialog, net, systemPreferences, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { startServer, listCampaigns } from '../server.js';
+import { startServer, listCampaigns, binCampaign } from '../server.js';
 import { readModuleHead } from '../modulefile.js';
 import { toOrigin } from '../shared/address.js';
 import { findCloudflared, downloadCloudflared, startTunnel, isTailscaleIp } from '../tunnel.js';
@@ -333,6 +333,35 @@ ipcMain.handle('launcher:campaigns', () => listCampaigns(DATA_DIR).map((c) => {
   try { if (c.thumb) thumb = `data:image/jpeg;base64,${fs.readFileSync(c.thumb).toString('base64')}`; } catch { /* gone */ }
   return { ...c, thumb };
 }));
+
+// delete a campaign (its files go to the data folder's "deleted" folder, so it can be put back by hand)
+ipcMain.handle('launcher:delete', (e, id) => {
+  const room = String(id || '');
+  const to = hosted?.deleteRoom ? hosted.deleteRoom(room) : binCampaign(DATA_DIR, room);
+  return { folder: to };
+});
+
+// the table display: a window of its own, full screen on whichever screen isn't the table's (a TV, a projector)
+let displayWin = null;
+ipcMain.handle('table:open-display', (e, url) => {
+  const u = new URL(String(url));
+  if (!/^https?:$/.test(u.protocol) || !u.searchParams.get('display')) throw new Error('Not a table display link');
+  const here = tableWin ? screen.getDisplayMatching(tableWin.getBounds()) : screen.getPrimaryDisplay();
+  const other = screen.getAllDisplays().find((d) => d.id !== here.id);
+  const b = (other || here).bounds;
+  if (displayWin && !displayWin.isDestroyed()) displayWin.close();
+  displayWin = new BrowserWindow({
+    x: b.x + 40, y: b.y + 40, width: Math.min(1280, b.width - 80), height: Math.min(800, b.height - 80),
+    title: 'Lantern — table display', backgroundColor: '#000000', icon, autoHideMenuBar: true,
+    webPreferences: { backgroundThrottling: false },
+  });
+  displayWin.setMenuBarVisibility(false);
+  displayWin.loadURL(u.toString());
+  // full screen straight away on the other screen; on the same one, leave it as a window to drag
+  if (other) displayWin.once('ready-to-show', () => displayWin.setFullScreen(true));
+  displayWin.on('closed', () => { displayWin = null; });
+  return { otherScreen: !!other };
+});
 
 ipcMain.handle('launcher:host', async (e, opts) => {
   const name = String(opts.name || '').trim();

@@ -516,7 +516,21 @@ Every campaign has its own page, like a Roll20 game's page. Press **Campaign** n
 
 The GM's **Edit page** sets the title, picture, next game, description and a *Looking for players* badge.
 
-In the desktop app, clicking a campaign in **Your campaigns** opens its page first: the picture, next game, description, players and the latest write-up, with **▶ Start game**.
+In the desktop app, clicking a campaign in **Your campaigns** opens its page first: the picture, next game, description, players and the latest write-up, with **▶ Start game**. On a Lantern Plus server, **Campaign page** on each game in Your games shows the whole page without going in.
+
+**Previously…** is the page's second tab: a recap of the last session. The GM presses **Draft a recap** and Lantern writes a first draft from what happened that day: who came, the scenes they were moved through, the handouts they were shown, the critical hits and fumbles, and a few things people said (whispers and secret rolls are left out). Turn it into the story, then **Publish**: everyone can read it, and the Campaign tab shows its first lines. **▶ Play the intro** shows it to everyone at the table like the start of a TV episode: the campaign's picture, *Previously on…*, and the recap rolling up the screen (anyone can skip it).
+
+**Deleting a campaign:** the GM's **Edit page** has *Delete this campaign…*, the desktop app's campaign page has **🗑 Delete…**, and on a Lantern Plus server the GM (or an admin) has 🗑 on the game in Your games. You type the campaign's short name to confirm. Everyone at its table is sent away, and its files are moved into a **deleted** folder in Lantern's data folder, so a mistake can be undone by moving them back into **rooms**.
+
+### Table display (a TV on the table)
+
+Lay a TV flat on the table, put your minis on it, and Lantern shows the map at true size: **one square is one inch**, so 25 mm minis stand in the squares. It shows what the players see (fog, line of sight and hidden tokens all apply) and nothing else: no buttons, menus or chat. It works on a second monitor or a projector too.
+
+1. **Scene tab ▸ Table display ▸ 📺 Open table display.** In the desktop app it opens full screen on your other screen (the TV); in a browser, drag the window to the TV and press F11. For a TV with its own computer or browser, **Copy its link** and open it there.
+2. **Calibrate it once:** the first time, the TV asks you to hold a bank card against the screen and slide until the outline matches it (or type the screen's size in inches). Press **C** on the TV to do it again.
+3. **Choose what it shows:** your map gets a dashed frame the size of the TV. **✥ Move the frame** and drag it, or **⌖ Show what I'm looking at**. **⟳ Turn 90°** turns the picture to face the players; the bar on the frame marks the TV's bottom edge.
+
+Handouts you show come up big on the TV, and the 3D dice, the screen glow from cues and the *Previously on…* intro all show there. The link carries its own key: **New link** makes a new one and sends any old display away. The TV doesn't count as a player.
 
 ### Handouts
 

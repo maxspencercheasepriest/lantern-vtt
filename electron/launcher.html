@@ -83,12 +83,16 @@
   .cd-player .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 600 15px Georgia, serif; color: #111; flex: none; }
   .cd-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 22px 18px; }
   .cd-foot button { border-radius: 8px; padding: 9px 16px; font: inherit; cursor: pointer; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); }
+  .cd-confirm { margin: 14px 22px; padding: 12px 14px; border: 1px solid #a0443a; border-radius: 10px; background: #3a141088; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .cd-confirm p { margin: 0; flex-basis: 100%; }
+  .cd-confirm .danger { background: #a0443a; border-color: #a0443a; color: #fff; }
+  .cd-foot .cd-delete { background: none; border-color: transparent; color: #e07a6b; }
   .cd-foot .cd-start { background: var(--amber); border-color: var(--amber); color: #1a1205; font-weight: 600; }
 </style>
 </head>
 <body>
 <div class="shell">
-<div class="cdetail" id="cdetail" hidden><div class="cd-box" role="dialog" aria-label="Campaign"><div class="cd-body"></div><div class="cd-foot"><button type="button" class="cd-close">Close</button><button type="button" class="cd-start">▶ Start game</button></div></div></div>
+<div class="cdetail" id="cdetail" hidden><div class="cd-box" role="dialog" aria-label="Campaign"><div class="cd-body"></div><div class="cd-foot"><button type="button" class="cd-delete" title="Delete this campaign">🗑 Delete…</button><span style="flex:1"></span><button type="button" class="cd-close">Close</button><button type="button" class="cd-start">▶ Start game</button></div></div></div>
 <section class="campaigns" id="campaigns" hidden>
   <div class="campaigns-head">
     <h2>Your campaigns</h2>

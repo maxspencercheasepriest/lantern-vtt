@@ -1285,3 +1285,51 @@ test('GM cues: saved per game, GM only, run music and the screen glow for everyo
     assert.equal(room.cues.find((c) => c.name === 'Other').keys, 'Ctrl+Alt+Digit2');
   } finally { gm.close(); pl.close(); }
 });
+
+test('recap, table display and deleting a campaign', async () => {
+  const gm = client(), pl = client(), tv = client();
+  try {
+    await emit(gm, 'join', { room: 'tvgame', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'tvgame', name: 'Portia' });
+    for (let i = 0; i < 6; i++) await emit(pl, 'chat:send', { text: `Line ${i}: we head down into the cellar with the lantern` });
+    // the recap: only the GM drafts; publishing puts it on the page for everyone
+    assert.equal((await emit(pl, 'recap:days', {})).error, 'GM only');
+    const days = await emit(gm, 'recap:days', {});
+    assert.ok(days.day);
+    const draft = await emit(gm, 'recap:draft', { day: days.day });
+    assert.match(draft.recap.markdown, /Portia/);
+    const pageP = new Promise((r) => pl.on('page', (p) => p.recap && r(p)));
+    assert.ok((await emit(gm, 'recap:save', { day: days.day, text: 'They went down. The door slammed.', publish: true })).ok);
+    assert.equal((await pageP).recap.text, 'They went down. The door slammed.');
+    const playP = next(pl, 'recap:play');
+    await emit(gm, 'recap:play', {});
+    assert.match((await playP).recap.text, /door slammed/);
+
+    // the table display: joins with the GM's key, only watches, isn't counted as a player
+    assert.match((await emit(tv, 'join', { room: 'tvgame', display: 'nope' })).error, /old/);
+    const { path: link } = await emit(gm, 'display:link', {});
+    const key = new globalThis.URL(link, 'http://x').searchParams.get('display');
+    const displaysP = new Promise((r) => gm.on('displays', (l) => l.length && l[0].inW && r(l)));
+    const presP = next(pl, 'presence');
+    const tj = await emit(tv, 'join', { room: 'tvgame', display: key });
+    assert.ok(!(await presP).some((u) => u.name === 'Table'), 'the display isn’t a player');
+    assert.ok(tj.ok && tj.display && !tj.isGM);
+    assert.ok((await emit(tv, 'display:hello', { inW: 20.5, inH: 11.5, calibrated: true })).ok);
+    assert.equal((await displaysP)[0].inW, 20.5);
+    assert.match((await emit(tv, 'chat:send', { text: 'hi' })).error, /only shows/);
+    const sceneP = new Promise((r) => tv.on('scene', (s) => s.table && r(s)));
+    await emit(gm, 'table:set', { x: 300, y: 200, rot: 90 });
+    assert.deepEqual((await sceneP).table, { x: 300, y: 200, rot: 90 });
+
+    // deleting: the GM types the name; everyone is sent away; the files go to deleted/
+    assert.equal((await emit(pl, 'room:delete', { confirm: 'tvgame' })).error, 'GM only');
+    assert.match((await emit(gm, 'room:delete', { confirm: 'wrong' })).error, /Type/);
+    const goneP = next(pl, 'room:deleted');
+    assert.ok((await emit(gm, 'room:delete', { confirm: 'tvgame' })).ok);
+    await goneP;
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(fs.existsSync(path.join(dataDir, 'rooms', 'tvgame.json')), false);
+    const bin = fs.readdirSync(path.join(dataDir, 'deleted'));
+    assert.ok(bin.some((d) => d.startsWith('tvgame-') && fs.existsSync(path.join(dataDir, 'deleted', d, 'tvgame.json'))));
+  } finally { gm.close(); pl.close(); tv.close(); }
+});

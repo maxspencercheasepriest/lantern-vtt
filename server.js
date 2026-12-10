@@ -32,6 +32,7 @@ import { okTheme } from './shared/themes.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { HueLights } from './lights.js';
+import { buildRecap, sessionDays, defaultDay, cleanRecap } from './shared/recap.js';
 import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
 import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
@@ -49,6 +50,24 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'),
  * [{ id, ruleset, scenes, scene, sheets, played (ms), thumb (file path or null),
  *    title, description, nextSession, players, sessions, writeups, lastWriteup }]  (the campaign page's bits)
  */
+/**
+ * Delete a campaign by moving its files into DATA_DIR/deleted/<id>-<date>/ (its saved game, its thumbnail and
+ * anything else named after it in rooms/), so a mistake can be undone by moving them back. Uploaded pictures and
+ * music stay where they are (other games may use the same files). → the folder they went to, or null.
+ */
+export function binCampaign(dataDir, id) {
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(String(id))) throw new Error('That isn’t a campaign name');
+  const dir = path.join(dataDir, 'rooms');
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f === `${id}.json` || f.startsWith(`${id}.`)); } catch { return null; }
+  if (!files.includes(`${id}.json`)) throw new Error('There’s no campaign by that name');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const to = path.join(dataDir, 'deleted', `${id}-${stamp}`);
+  fs.mkdirSync(to, { recursive: true });
+  for (const f of files) fs.renameSync(path.join(dir, f), path.join(to, f));
+  return to;
+}
+
 export function listCampaigns(dataDir) {
   const dir = path.join(dataDir, 'rooms');
   let files = [];
@@ -209,7 +228,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -260,7 +279,23 @@ export function startServer(opts = {}) {
     return room;
   }
 
+  /** Delete a campaign: everyone at its table is sent away, then its files go to DATA_DIR/deleted/. */
+  function deleteRoom(id) {
+    const room = rooms.get(id);
+    if (room) {
+      for (const k of Object.keys(room)) if (/Timer$/.test(k)) clearTimeout(room[k]);
+      room.deleted = true;
+      for (const s of [...room.sockets]) { s.emit('room:deleted', { room: id }); s.disconnect(true); }
+      rooms.delete(id);
+      // not saved yet (a game made a moment ago): save it now, so what's deleted can still be put back
+      const file = path.join(ROOMS_DIR, `${id}.json`);
+      if (!fs.existsSync(file)) { fs.mkdirSync(ROOMS_DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(persisted(room))); }
+    }
+    return binCampaign(DATA_DIR, id);
+  }
+
   function save(room) {
+    if (room.deleted) return;
     clearTimeout(room.saveTimer);
     room.saveTimer = setTimeout(() => {
       const file = path.join(ROOMS_DIR, `${room.id}.json`);
@@ -342,7 +377,7 @@ export function startServer(opts = {}) {
     }, 60);
   }
   function sendPresence(room) {
-    const users = [...room.sockets].map((s) => ({ name: s.data.name, isGM: s.data.isGM, color: s.data.color, av: !!room.av?.has(s.id) }));
+    const users = [...room.sockets].filter((s) => !s.data?.display).map((s) => ({ name: s.data.name, isGM: s.data.isGM, color: s.data.color, av: !!room.av?.has(s.id) }));
     for (const s of room.sockets) s.emit('presence', users);
     markPlayed(room);
   }
@@ -350,7 +385,7 @@ export function startServer(opts = {}) {
   // (the GM prepping on their own doesn't count).
   function markPlayed(room) {
     const here = new Map();
-    for (const s of room.sockets) if (s.data?.name) here.set(s.data.name, s.data);
+    for (const s of room.sockets) if (s.data?.name && !s.data.display) here.set(s.data.name, s.data);
     if (here.size < 2) return;
     const day = localDay();
     room.played ||= {};
@@ -368,7 +403,7 @@ export function startServer(opts = {}) {
   // onto the campaign's list of players. Credited when they leave, and every 10 minutes so a crash loses little.
   function creditTime(s, room) {
     const d = s.data;
-    if (!d?.name || !d.since) return;
+    if (!d?.name || !d.since || d.display) return;
     const ms = Math.min(Date.now() - d.since, 16 * 3600e3);
     d.since = Date.now();
     if (ms < 1000) return;
@@ -382,7 +417,10 @@ export function startServer(opts = {}) {
     const players = Object.entries(room.played || {}).map(([name, p]) => ({ name, color: p.color, gm: !!p.gm, sessions: p.days.length, first: p.days[0], last: p.days.at(-1), hours: Math.round((p.ms || 0) / 360e3) / 10 }))
       .sort((a, b) => b.gm - a.gm || b.sessions - a.sessions || a.name.localeCompare(b.name));
     const sessions = new Set(Object.values(room.played || {}).flatMap((p) => p.days)).size;
-    return { id: room.id, ruleset: room.settings?.ruleset || '', ...normalPage(room.page), players, sessions, thumb: fs.existsSync(path.join(ROOMS_DIR, `${room.id}.thumb.jpg`)) };
+    const page = normalPage(room.page);
+    // the recap is only everyone's once the GM publishes it (the GM gets drafts through recap:*)
+    const recap = cleanRecap(page.recap);
+    return { id: room.id, ruleset: room.settings?.ruleset || '', ...page, recap: recap?.published ? recap : null, players, sessions, thumb: fs.existsSync(path.join(ROOMS_DIR, `${room.id}.thumb.jpg`)) };
   }
   function sendPage(room) { const pg = pageFor(room); for (const s of room.sockets) s.emit('page', pg); }
   let libraryTimer = null;
@@ -424,6 +462,9 @@ export function startServer(opts = {}) {
   function sendClocks(room) {
     for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
   }
+  // table displays (TVs and second screens): their size in inches, for the GM's frame on the map
+  const displaysOf = (room) => [...room.sockets].filter((s) => s.data?.display).map((s) => ({ id: s.id, ...(s.data.size || {}) }));
+  function sendDisplays(room) { const list = displaysOf(room); for (const s of room.sockets) if (s.data?.isGM) s.emit('displays', list); }
   // GM cues (shortcut keys for music, ambience, effects and lights): GM sockets only
   function sendCues(room) {
     room.cues = cleanCues(room.cues, uid);
@@ -1083,7 +1124,7 @@ export function startServer(opts = {}) {
 
   const core = {
     app, express, multer, log, opts, VERSION, STAMP, versioned, stampPage, gamePlugins, DATA_DIR, UPLOAD_DIR, ROOMS_DIR, PORT, GM_PASSWORD, RULESETS,
-    rooms, getRoom, save, persisted, normalPage, sendPage, sendSheets, sendLibraryAll, listCampaigns, slugOf,
+    rooms, getRoom, save, persisted, normalPage, sendPage, pageFor, deleteRoom, sendSheets, sendLibraryAll, listCampaigns, slugOf,
     okRoomId, str, uid, safeEqual, cleanSheetData, canEditSheet, tokenArt,
     get library() { return library; },
     get io() { return io; },
@@ -1525,8 +1566,9 @@ export function startServer(opts = {}) {
     const me = () => socket.data;
     const fail = (ack, error) => typeof ack === 'function' && ack({ error });
     const ok = (ack, data = {}) => typeof ack === 'function' && ack({ ok: true, ...data });
-    const guard = (fn) => async (payload, ack) => {
+    const guard = (fn, { display = false } = {}) => async (payload, ack) => {
       if (!room) return fail(ack, 'Join a room first');
+      if (socket.data?.display && !display) return fail(ack, 'The table display only shows the game');
       try { await fn(payload || {}, ack); } catch (e) { fail(ack, e.message || 'Error'); }
     };
     const gmOnly = (fn) => guard((p, ack) => (me().isGM ? fn(p, ack) : fail(ack, 'GM only')));
@@ -1537,8 +1579,13 @@ export function startServer(opts = {}) {
     socket.on('join', (p = {}, ack) => {
       const roomId = str(p.room, 40).toLowerCase();
       if (!okRoomId(roomId)) return fail(ack, 'Room names: lowercase letters, numbers and dashes');
-      let name, wantsGM;
-      if (addon?.join) {
+      let name, wantsGM, display = false;
+      if (p.display) {
+        // the table display (a TV or second screen showing what the players see): it has its own key, from the GM
+        const r = getRoom(roomId);
+        if (!r.displayKey || !safeEqual(String(p.display), r.displayKey)) return fail(ack, 'That table display link is old: open a new one from the GM’s Scene tab');
+        name = 'Table'; wantsGM = false; display = true;
+      } else if (addon?.join) {
         // an add-on decides who this is (e.g. from their login) and whether they're a GM here
         const who = addon.join({ socket, payload: p, room: roomId });
         if (who?.error) return fail(ack, who.error);
@@ -1559,11 +1606,11 @@ export function startServer(opts = {}) {
       if (reuse) clearTimeout(prev.expiry);
       const oldToken = socket.data?.uploadToken;
       if (oldToken && oldToken !== uploadToken) uploadTokens.delete(oldToken);
-      socket.data = { name, isGM: wantsGM, color: colorFor(name), uploadToken, since: Date.now() };
+      socket.data = { name, isGM: wantsGM, color: colorFor(name), uploadToken, since: Date.now(), ...(display && { display: true }) };
       uploadTokens.set(uploadToken, { room: roomId, name, isGM: wantsGM });
       room.sockets.add(socket);
       socket.join(roomId);
-      ok(ack, { name, isGM: wantsGM, color: socket.data.color, uploadToken, version: VERSION, propKey: propKeyFor(roomId, name, wantsGM), accounts: !!addon?.join });
+      ok(ack, { name, isGM: wantsGM, color: socket.data.color, uploadToken, version: VERSION, propKey: propKeyFor(roomId, name, wantsGM), accounts: !!addon?.join, display });
       socket.emit('scene', sceneFor(room, me()));
       sendSceneList(room);
       socket.emit('sheets', sheetsFor(room, me()));
@@ -1576,7 +1623,7 @@ export function startServer(opts = {}) {
       socket.emit('props', propsFor(room, me()));
       if (me().isGM) socket.emit('handouts', room.handouts || []);
       if (me().isGM) socket.emit('gmlib', { tables: room.tables, npcs: room.npcs });
-      if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); }
+      if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); socket.emit('displays', displaysOf(room)); }
       if (room.mood) socket.emit('mood', room.mood);
       socket.emit('clocks', clocksFor(room, me().isGM));
       socket.emit('page', pageFor(room));
@@ -1591,6 +1638,7 @@ export function startServer(opts = {}) {
       creditTime(socket, room);
       avLeave();
       room.sockets.delete(socket);
+      if (socket.data?.display) sendDisplays(room);
       const t = uploadTokens.get(socket.data?.uploadToken);
       if (t) {
         const tok = socket.data.uploadToken;
@@ -1746,6 +1794,10 @@ export function startServer(opts = {}) {
       const sc = sceneById(room, str(p.id, 32));
       if (!sc) throw new Error('No such scene');
       room.activeScene = sc.id;
+      // where the party went, for the "Previously on…" recap
+      room.sceneLog = Array.isArray(room.sceneLog) ? room.sceneLog : [];
+      if (room.sceneLog.at(-1)?.id !== sc.id) room.sceneLog.push({ id: sc.id, name: str(sc.name, 80), at: Date.now() });
+      if (room.sceneLog.length > 300) room.sceneLog.splice(0, room.sceneLog.length - 300);
       socket.data.view = null; // follow the players again
       updateExplored(sc);
       scenesChanged(); ok(ack);
@@ -2646,6 +2698,64 @@ export function startServer(opts = {}) {
       if ('lookingForPlayers' in p) page.lookingForPlayers = !!p.lookingForPlayers;
       sendPage(room); save(room); ok(ack);
     }));
+    // ----- the table display: a TV (flat on the table, minis on it) or a second screen showing the players' view -----
+    socket.on('display:link', gmOnly((p, ack) => {
+      if (!room.displayKey || p.fresh) {
+        room.displayKey = crypto.randomBytes(12).toString('hex');
+        // a new key sends the old displays away
+        for (const s of [...room.sockets]) if (s.data?.display) s.disconnect(true);
+        save(room);
+      }
+      ok(ack, { path: `/?room=${encodeURIComponent(room.id)}&display=${room.displayKey}` });
+    }));
+    socket.on('display:hello', guard((p, ack) => {
+      if (!me().display) throw new Error('Only the table display says hello');
+      me().size = { inW: num(p.inW, 0, 0, 400), inH: num(p.inH, 0, 0, 400), calibrated: !!p.calibrated };
+      sendDisplays(room); ok(ack);
+    }, { display: true }));
+    socket.on('table:set', gmOnly((p, ack) => {
+      const sc = sceneById(room, str(p.sceneId, 32)) || sceneOf(room, me());
+      const old = sc.table || {};
+      sc.table = {
+        x: num(p.x, old.x ?? sc.map.width / 2, -1e6, 1e6), y: num(p.y, old.y ?? sc.map.height / 2, -1e6, 1e6),
+        rot: [0, 90, 180, 270].includes(Number(p.rot)) ? Number(p.rot) : old.rot || 0,
+      };
+      sendScene(room); save(room); ok(ack);
+    }));
+    // ----- deleting the campaign (with logins, Lantern Plus does this from Your games, where it also tidies up) -----
+    socket.on('room:delete', gmOnly((p, ack) => {
+      if (addon?.join) throw new Error('Delete it from Your games');
+      if (str(p.confirm, 40) !== room.id) throw new Error('Type the campaign’s name to confirm');
+      ok(ack);
+      setTimeout(() => { try { deleteRoom(room.id); } catch (e) { log('delete failed:', e.message); } }, 50);
+    }));
+    // ----- "Previously on…": the GM drafts a recap of a session from what happened, edits it, publishes it -----
+    const recapFor = (day) => buildRecap({ day, chat: room.chat, sceneLog: room.sceneLog || [], played: room.played || {}, title: pg().title || '' });
+    socket.on('recap:days', gmOnly((p, ack) => {
+      const days = sessionDays(room.chat, room.sceneLog || []).slice(0, 60);
+      ok(ack, { days, day: defaultDay(days), saved: cleanRecap(pg().recap) });
+    }));
+    socket.on('recap:draft', gmOnly((p, ack) => {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(p.day)) ? p.day : null;
+      if (!day) throw new Error('Pick a session first');
+      ok(ack, { recap: recapFor(day) });
+    }));
+    socket.on('recap:save', gmOnly((p, ack) => {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(p.day)) ? p.day : null;
+      if (!day) throw new Error('Pick a session first');
+      const r = recapFor(day);
+      const page = pg();
+      page.recap = cleanRecap({ day, text: str(p.text, 20_000), published: !!p.publish, at: Date.now(), by: me().name,
+        facts: { players: r.players, scenes: r.scenes, handouts: r.handouts, moments: r.moments } });
+      sendPage(room); save(room); ok(ack, { recap: page.recap });
+    }));
+    socket.on('recap:play', gmOnly((p, ack) => {
+      const recap = cleanRecap(pg().recap);
+      if (!recap?.text) throw new Error('Write the recap first');
+      const page = pageFor(room);
+      io.to(room.id).emit('recap:play', { title: page.title || room.id, banner: page.banner, thumb: page.thumb, recap });
+      ok(ack);
+    }));
     const entry = (id) => { const e = pg().log.find((x) => x.id === id); if (!e) throw new Error('That write-up has gone'); return e; };
     const mayEdit = (who) => me().isGM || who === me().name;
     socket.on('page:log:add', guard((p, ack) => {
@@ -2817,6 +2927,7 @@ export function startServer(opts = {}) {
         gmPassword: GM_PASSWORD,
         // open a .lantern file into a game (the desktop app does this when you host from one)
         importModule: (room, file, o) => importModule(room, file, o),
+        deleteRoom: (id) => deleteRoom(id),
         // flush pending saves, then stop accepting and drop live connections
         close: () => new Promise((done) => {
           for (const room of rooms.values()) {

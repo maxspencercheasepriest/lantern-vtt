@@ -234,6 +234,32 @@ function showCampaign(c) {
   wrap.append(main, side);
   body.append(wrap);
   box.querySelector('.cd-start').onclick = () => { box.hidden = true; openCampaign(c.id); };
+  // deleting asks for the campaign's short name first (Electron has no prompt(), so it's a little form here)
+  box.querySelector('.cd-delete').onclick = () => {
+    if (body.querySelector('.cd-confirm')) return;
+    const name = c.title || titleOf(c.id);
+    const f = el('form', 'cd-confirm');
+    f.append(el('p', null, `Delete “${name}”? Its scenes, sheets, notes and chat go with it. Type ${c.id} to confirm.`));
+    const inp = el('input'); inp.placeholder = c.id; inp.autocomplete = 'off';
+    const go = el('button', 'danger', 'Delete for good'); go.type = 'submit'; go.disabled = true;
+    const msg = el('p', 'muted small');
+    inp.oninput = () => { go.disabled = inp.value.trim().toLowerCase() !== c.id; };
+    f.append(inp, go, msg);
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        const r = await api.deleteCampaign(c.id);
+        campaigns = campaigns.filter((x) => x.id !== c.id);
+        renderCampaigns();
+        f.replaceChildren(el('p', null, `“${name}” is deleted. Changed your mind? Its files are in ${r.folder}: move them back into the rooms folder.`));
+        box.querySelector('.cd-start').disabled = true;
+      } catch (er) { msg.textContent = er.message; }
+    };
+    body.prepend(f);
+    inp.focus();
+  };
+
+  box.querySelector('.cd-start').disabled = false;
   box.hidden = false;
   box.querySelector('.cd-start').focus();
 }

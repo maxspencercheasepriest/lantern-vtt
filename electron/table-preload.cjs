@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('lanternDesktop', {
   autoJoin: ipcRenderer.sendSync('table:autojoin'),
   godiceSource: () => ipcRenderer.sendSync('table:godice-source'),
+  // the table display, full screen on another screen (the TV) if there is one
+  openDisplay: (url) => ipcRenderer.invoke('table:open-display', url),
   // Share online (only works on the host's own table)
   share: {
     status: () => ipcRenderer.invoke('share:status'),

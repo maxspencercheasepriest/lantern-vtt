@@ -14,6 +14,7 @@ import { APP, SERVER } from './net.js';
 import { initSounds } from './sounds.js';
 import { initAudio } from './audio.js';
 import { initCues } from './cues.js';
+import { initTableDisplay, startDisplay } from './tabledisplay.js';
 import { initScenes, sceneChoices } from './scenes.js';
 import { initProps, renderPropCard } from './propsui.js';
 import { initPlugins, pluginQuickRolls, renderSection as renderPluginSection, openPluginHelp } from './plugins.js';
@@ -91,6 +92,15 @@ if (desktop?.autoJoin) {
   else socket.once('connect', () => form.requestSubmit());
 }
 
+// The table display (a TV on the table or a second screen): it joins with the GM's display key, no name
+const displayKey = new URLSearchParams(location.search).get('display');
+if (displayKey) {
+  const room = new URLSearchParams(location.search).get('room') || '';
+  const go = () => join({ room, display: displayKey }).then(() => startDisplay(socket)).catch((e) => { $('#join-error').textContent = e.message; });
+  document.body.classList.add('table-display');
+  if (socket.connected) go(); else socket.once('connect', go);
+}
+
 // An add-on (Lantern Plus) can take over the join, e.g. from a login: see its own script.
 // App: finish a join that was waiting for the reload onto a new server address
 if (APP?.pendingJoin && SERVER) {
@@ -107,9 +117,11 @@ async function join(payload) {
     toast(`This app is Lantern ${APP.version} but the GM is running ${res.version} — update so you're on the same version.`, true);
   }
   joined = payload;
-  Object.assign(store, { me: res.name, isGM: res.isGM, color: res.color, uploadToken: res.uploadToken, propKey: res.propKey, room: payload.room });
-  localStorage.setItem('lantern.room', payload.room);
-  localStorage.setItem('lantern.name', payload.name);
+  Object.assign(store, { me: res.name, isGM: res.isGM, color: res.color, uploadToken: res.uploadToken, propKey: res.propKey, room: payload.room, accounts: !!res.accounts, display: !!res.display });
+  if (!payload.display) {
+    localStorage.setItem('lantern.room', payload.room);
+    localStorage.setItem('lantern.name', payload.name);
+  }
   const url = new URL(location.href);
   url.searchParams.set('room', payload.room);
   history.replaceState(null, '', url);
@@ -121,6 +133,13 @@ async function join(payload) {
   requestDraw();
   store.emit('joined');
 }
+
+// the GM deleted this campaign: don't try to rejoin it
+socket.on('room:deleted', () => {
+  joined = null;
+  localStorage.removeItem('lantern.room');
+  document.body.innerHTML = '<div class="deleted-note"><h1>This campaign has been deleted</h1><p>The GM deleted it, so there’s nothing here any more.</p><p><a href="/">Back to the start</a></p></div>';
+});
 
 socket.on('connect', () => {
   if (joined) join(joined).catch((e) => toast(`Rejoin failed: ${e.message}`, true));
@@ -474,6 +493,7 @@ initRolls(socket);
 initSounds(socket);
 initAudio(socket);
 initCues(socket);
+initTableDisplay(socket);
 initScenes(socket);
 initProps(socket);
 initPlugins(socket);

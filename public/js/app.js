@@ -13,6 +13,7 @@ import { SETTINGS, settingsFor } from '../../shared/settings.js';
 import { APP, SERVER } from './net.js';
 import { initSounds } from './sounds.js';
 import { initAudio } from './audio.js';
+import { initCues } from './cues.js';
 import { initScenes, sceneChoices } from './scenes.js';
 import { initProps, renderPropCard } from './propsui.js';
 import { initPlugins, pluginQuickRolls, renderSection as renderPluginSection, openPluginHelp } from './plugins.js';
@@ -472,6 +473,7 @@ if (desktop && (typeof GoDice === 'undefined' || window.__godiceMissing)) { // e
 initRolls(socket);
 initSounds(socket);
 initAudio(socket);
+initCues(socket);
 initScenes(socket);
 initProps(socket);
 initPlugins(socket);

@@ -343,6 +343,16 @@ Only use audio you have the rights to play to your group.
 
 **Free music:** **Audio ▸ 🎵 Free music…** browses Kevin MacLeod's library at incompetech.com, which is free under Creative Commons Attribution 4.0. Pick a mood (tavern, battle, horror, mystery, calm, wonder, sci-fi, jazz) or search, press ▶ to listen, and **Add** to put it in the campaign. The hosting computer downloads it once (it needs to be online) and the track keeps its credit line, marked **CC**. **Credits** lists them all, ready to paste wherever you share a recording.
 
+### Shortcuts, cues and Hue lights
+
+A **cue** is one key combo that changes several things at once: play a particular track, switch ambience on or off, fire a sound effect, set the room's lights to a colour and effect, and give everyone's map a matching glow. Open **Audio ▸ ⌨ Shortcuts & lights…** (GM only).
+
+- **+ New cue**, give it a name, **Record key…** and press the combo, then add what it does, in order. **▶ Try** runs it without saving. **Add starter cues** makes a set to change (Calm, Combat!, Dread, Lightning, Silence…) on Ctrl+Alt+number keys.
+- The same cues show as buttons at the top of the Audio tab, handy on a touch screen.
+- **Macro pads and stream controllers** (an Elgato Stream Deck, FIFINE's AmpliGame D6 and the like): set each button in the pad's own app to send a key combo, then record that combo in Lantern. F13–F24 are ideal, as they never type anything; combos with F13–F24, Ctrl, Alt or ⌘ also work while you're typing in chat. Keys only reach Lantern while its window is the active one.
+- **Lights** have a colour, brightness, fade time and an effect: steady, candle flicker, slow pulse, storm (random lightning), alarm, or colour loop. **Flash** is a single burst (lightning, a gunshot). Tick *glow on screens too* and every player's map gets the same colour and effect.
+- **Philips Hue:** in the **Hue lights** tab, **Look for bridges** (or type the bridge's address from the Hue app: Settings ▸ Hue Bridges ▸ ⓘ), press the round button on the bridge, then **Pair** within 30 seconds. Tick which lights Lantern may change. No Hue account is needed: Lantern talks to the bridge on your network, so the computer running Lantern (your desktop app when hosting, or the server) must be on the same network as the bridge. Pairing is kept for every game on that computer; cues are saved with each game.
+
 ## Rulesets
 
 The GM chooses the game when they first open a campaign. The desktop launcher can set it in advance. Change it at any time in the **Scene** tab. It decides:

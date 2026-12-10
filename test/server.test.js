@@ -1222,3 +1222,66 @@ test('token art library: the GM adds a zip, it is sorted by genre, everyone can 
     assert.equal((await emit(pl, 'token:add', { label: 'x', sceneId })).error, 'GM only');
   } finally { gm.close(); pl.close(); }
 });
+
+test('GM cues: saved per game, GM only, run music and the screen glow for everyone', async () => {
+  const gm = client(), pl = client();
+  try {
+    const gj = await emit(gm, 'join', { room: 'cues', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'cues', name: 'Portia' });
+    const tone = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'tone.mp3'));
+    const fd = new FormData();
+    fd.append('kind', 'music'); fd.append('duration', '60');
+    fd.append('file', new Blob([tone], { type: 'audio/mpeg' }), 'battle.mp3');
+    const { id: track } = await (await fetch(`${URL}/api/audio`, { method: 'POST', body: fd, headers: { 'x-upload-token': gj.uploadToken } })).json();
+
+    assert.equal((await emit(pl, 'cues:save', { cue: { name: 'x' } })).error, 'GM only');
+    let gotCues = false;
+    pl.on('cues', () => { gotCues = true; });
+    const cuesP = next(gm, 'cues');
+    const saved = await emit(gm, 'cues:save', { cue: { name: 'Combat!', keys: 'Ctrl+Alt+Digit2', actions: [
+      { type: 'music.play', track }, { type: 'lights.look', color: '#d81e1e', bri: 85, fx: 'pulse', screen: true },
+    ] } });
+    assert.ok(saved.ok);
+    const list = await cuesP;
+    assert.equal(list[0].name, 'Combat!');
+    // a second cue on the same key takes it over
+    await emit(gm, 'cues:save', { cue: { name: 'Other', keys: 'Ctrl+Alt+Digit2', actions: [{ type: 'music.stop' }] } });
+
+    assert.equal((await emit(pl, 'cue:run', { id: saved.id })).error, 'GM only');
+    const audioP = next(pl, 'audio');
+    const moodP = next(pl, 'mood');
+    const res = await emit(gm, 'cue:run', { id: saved.id });
+    assert.ok(res.ok);
+    assert.deepEqual(res.misses, []);
+    const a = await audioP;
+    assert.ok(a.music.playing && a.music.trackId === track);
+    const mood = await moodP;
+    assert.equal(mood.color, '#d81e1e');
+    assert.equal(mood.fx, 'pulse');
+
+    // a one-off (the editor's Try), and a missing track is reported, not fatal
+    const flashP = next(pl, 'mood:flash');
+    const tried = await emit(gm, 'cue:run', { actions: [{ type: 'lights.flash', color: '#ffffff' }, { type: 'effect.play', track: 'gone' }] });
+    assert.equal(tried.misses.length, 1);
+    assert.equal((await flashP).color, '#ffffff');
+
+    // late joiners see the glow; players never get the cue list
+    const late = client();
+    const lateMood = next(late, 'mood');
+    await emit(late, 'join', { room: 'cues', name: 'Ben' });
+    assert.equal((await lateMood).color, '#d81e1e');
+    late.close();
+    assert.equal(gotCues, false);
+
+    // lights: without a bridge, the status says so
+    const st = await emit(gm, 'lights:status', {});
+    assert.equal(st.paired, false);
+    assert.equal((await emit(gm, 'lights:pair', { ip: 'nope' })).error.includes('address'), true);
+
+    await new Promise((r) => setTimeout(r, 1300));
+    const room = JSON.parse(fs.readFileSync(path.join(dataDir, 'rooms', 'cues.json'), 'utf8'));
+    assert.equal(room.cues.length, 2);
+    assert.equal(room.cues.find((c) => c.name === 'Combat!').keys, '');
+    assert.equal(room.cues.find((c) => c.name === 'Other').keys, 'Ctrl+Alt+Digit2');
+  } finally { gm.close(); pl.close(); }
+});

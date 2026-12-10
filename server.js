@@ -31,6 +31,8 @@ import { sortArt, cleanArtIndex, MAX_ART as ART_MAX, MAX_COLLECTIONS as ART_COLL
 import { okTheme } from './shared/themes.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
+import { HueLights } from './lights.js';
+import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
 import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
@@ -101,6 +103,7 @@ export function startServer(opts = {}) {
   const log = opts.quiet ? () => {} : console.log;
   const ROOMS_DIR = path.join(DATA_DIR, 'rooms');
   const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+  const lights = new HueLights(DATA_DIR, { log: (m) => console.log(m), ...(opts.hueRequest && { request: opts.hueRequest }), ...(opts.hueFetch && { fetchImpl: opts.hueFetch }) });
   const freeMusic = new FreeMusic(DATA_DIR, { fetchImpl: opts.freeMusicFetch || globalThis.fetch, log: (m) => console.log(m) });
   const CHAT_LIMIT = 500;
   fs.mkdirSync(ROOMS_DIR, { recursive: true });
@@ -206,7 +209,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -420,6 +423,74 @@ export function startServer(opts = {}) {
   const clocksFor = (room, isGM) => (room.clocks || []).filter((c) => isGM || !c.secret);
   function sendClocks(room) {
     for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
+  }
+  // GM cues (shortcut keys for music, ambience, effects and lights): GM sockets only
+  function sendCues(room) {
+    room.cues = cleanCues(room.cues, uid);
+    for (const s of room.sockets) if (s.data?.isGM) s.emit('cues', room.cues);
+  }
+  const sendLights = (room) => { for (const s of room.sockets) if (s.data?.isGM) s.emit('lights', lights.status()); };
+  // the colour glow on everyone's screen (kept so late joiners see it too; not saved)
+  const sendMood = (room) => { if (room) io.to(room.id).emit('mood', room.mood || null); };
+  /** Run a cue's actions in order. Returns what couldn't be done (a missing track, no lights), for the GM's toast. */
+  async function runCue(room, cue) {
+    const a = room.audio;
+    const now = Date.now();
+    const misses = [];
+    let audioChanged = false;
+    const tr = (act, kind) => {
+      const t = SB.trackById(a, act.track);
+      if (!t || t.kind !== kind) { misses.push(`${CUE_ACTIONS[act.type].label}: the track has gone`); return null; }
+      return t;
+    };
+    for (const act of cue.actions) {
+      switch (act.type) {
+        case 'music.play': { const t = tr(act, 'music'); if (t) { SB.playMusic(a, t.id, now); audioChanged = true; } break; }
+        case 'music.toggle':
+          if (a.music.playing) SB.pauseMusic(a, now);
+          else if (a.music.trackId) SB.resumeMusic(a, now);
+          else { const first = SB.musicTracks(a)[0]; if (first) SB.playMusic(a, first.id, now); }
+          audioChanged = true; break;
+        case 'music.next': case 'music.prev': {
+          const id = act.type === 'music.next' ? SB.nextMusicId(a) : SB.prevMusicId(a);
+          if (id) { SB.playMusic(a, id, now); audioChanged = true; }
+          break;
+        }
+        case 'music.stop': SB.stopMusic(a); audioChanged = true; break;
+        case 'music.louder': a.music.volume = Math.min(1, Math.round((a.music.volume + 0.1) * 10) / 10); audioChanged = true; break;
+        case 'music.quieter': a.music.volume = Math.max(0, Math.round((a.music.volume - 0.1) * 10) / 10); audioChanged = true; break;
+        case 'ambience.on': case 'ambience.off': case 'ambience.toggle': {
+          const t = tr(act, 'ambience');
+          if (t) {
+            const on = act.type === 'ambience.toggle' ? !a.ambience.includes(t.id) : act.type === 'ambience.on';
+            SB.setAmbience(a, t.id, on); audioChanged = true;
+          }
+          break;
+        }
+        case 'ambience.clear': a.ambience = []; audioChanged = true; break;
+        case 'effect.play': { const t = tr(act, 'effect'); if (t) io.to(room.id).emit('audio:effect', { id: t.id, url: t.url, volume: t.volume, name: t.name }); break; }
+        case 'audio.stop': SB.stopMusic(a); a.ambience = []; audioChanged = true; break;
+        case 'lights.look': {
+          const l = cleanLook(act);
+          if (l.screen) { room.mood = { color: l.color, bri: l.bri, fx: l.fx, fade: l.fade, at: now }; sendMood(room); }
+          if (lights.ready) lights.look(l).catch(() => {});
+          else if (!l.screen) misses.push('No Hue bridge paired yet');
+          break;
+        }
+        case 'lights.flash':
+          if (act.screen) io.to(room.id).emit('mood:flash', { color: act.color });
+          if (lights.ready) lights.flash(act.color).catch(() => {});
+          break;
+        case 'lights.off':
+          if (lights.ready) lights.off().catch(() => {});
+          room.mood = null; sendMood(room);
+          break;
+        case 'lights.clear': room.mood = null; sendMood(room); break;
+        default: break;
+      }
+    }
+    if (audioChanged) { sendAudio(room); save(room); }
+    return misses;
   }
   const cleanClock = (c, old = {}) => {
     const size = CLOCK_SIZES.includes(+c.size) ? +c.size : old.size || 4;
@@ -1505,6 +1576,8 @@ export function startServer(opts = {}) {
       socket.emit('props', propsFor(room, me()));
       if (me().isGM) socket.emit('handouts', room.handouts || []);
       if (me().isGM) socket.emit('gmlib', { tables: room.tables, npcs: room.npcs });
+      if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); }
+      if (room.mood) socket.emit('mood', room.mood);
       socket.emit('clocks', clocksFor(room, me().isGM));
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
@@ -2458,6 +2531,44 @@ export function startServer(opts = {}) {
       ok(ack);
     }));
 
+    // ----- GM cues: shortcut keys that play music, ambience and effects, and set the lights -----
+    socket.on('cues:save', gmOnly((p, ack) => {
+      room.cues = cleanCues(room.cues, uid);
+      const cue = cleanCue(p.cue || {}, uid);
+      const i = room.cues.findIndex((c) => c.id === cue.id);
+      if (i < 0 && room.cues.length >= MAX_CUES) throw new Error(`That's ${MAX_CUES} cues: delete some first`);
+      // a key does one thing: take it off any other cue
+      if (cue.keys) for (const c of room.cues) if (c.id !== cue.id && c.keys === cue.keys) c.keys = '';
+      if (i < 0) room.cues.push(cue); else room.cues[i] = cue;
+      sendCues(room); save(room); ok(ack, { id: cue.id });
+    }));
+    socket.on('cues:delete', gmOnly((p, ack) => {
+      room.cues = (room.cues || []).filter((c) => c.id !== str(p.id, 32));
+      sendCues(room); save(room); ok(ack);
+    }));
+    socket.on('cues:order', gmOnly((p, ack) => {
+      const ids = Array.isArray(p.ids) ? p.ids.map((x) => str(x, 32)) : [];
+      const by = new Map((room.cues || []).map((c) => [c.id, c]));
+      room.cues = [...ids.map((id) => by.get(id)).filter(Boolean), ...(room.cues || []).filter((c) => !ids.includes(c.id))];
+      sendCues(room); save(room); ok(ack);
+    }));
+    socket.on('cue:run', gmOnly(async (p, ack) => {
+      // a saved cue by id, or a one-off list of actions (the editor's Try button)
+      const cue = p.id ? (room.cues || []).find((c) => c.id === str(p.id, 32)) : cleanCue({ actions: p.actions }, uid);
+      if (!cue) throw new Error('No such cue');
+      ok(ack, { misses: await runCue(room, cue) });
+    }));
+    // ----- Hue lights (server-wide: one bridge for the computer running Lantern) -----
+    const lightsDone = (ack, extra = {}) => { for (const r of rooms.values()) sendLights(r); ok(ack, { ...lights.status(), ...extra }); };
+    socket.on('lights:status', gmOnly(async (p, ack) => {
+      if (lights.ready) await lights.refresh().catch(() => {});
+      lightsDone(ack);
+    }));
+    socket.on('lights:discover', gmOnly(async (p, ack) => { ok(ack, { bridges: await lights.discover() }); }));
+    socket.on('lights:pair', gmOnly(async (p, ack) => { await lights.pair(str(p.ip, 15).trim()); lightsDone(ack); }));
+    socket.on('lights:choose', gmOnly((p, ack) => { lights.choose(p.lights); lightsDone(ack); }));
+    socket.on('lights:forget', gmOnly((p, ack) => { lights.forget(); lightsDone(ack); }));
+
     // ----- props -----
     socket.on('prop:show', gmOnly((p, ack) => {
       const c = propColl(room, str(p.coll, 60));
@@ -2715,6 +2826,7 @@ export function startServer(opts = {}) {
             }
           }
           addon?.stop?.();
+          lights.stop();
           io.close();
           for (const c of sockets) c.destroy();
           server.close(() => done());

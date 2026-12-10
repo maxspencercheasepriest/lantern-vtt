@@ -3,6 +3,7 @@
 // as a .zip or .html files, and wipe a prop's saved state. Pages run sealed off from Lantern; see props.js.
 import { $, esc, store, call, toast, openWindow } from './util.js';
 import { serverUrl } from './net.js';
+import { openPropMaker } from './propmaker.js';
 
 let socket;
 const err = (e) => toast(e.message, true);
@@ -19,6 +20,12 @@ export function initProps(s) {
     const b = e.target.closest('[data-prop-open]');
     if (b) openProp(b.dataset.coll, b.dataset.file, b.dataset.title);
   });
+  const file = $('#prop-file');
+  const maker = document.createElement('button');
+  maker.className = 'btn'; maker.textContent = 'Create prop…'; maker.hidden = true;
+  maker.onclick = () => { if (store.isGM) openPropMaker(upload); };
+  file.parentElement.insertAdjacentElement('afterend', maker);
+  socket.on('props', () => { maker.hidden = !store.isGM; });
   $('#prop-file').onchange = (e) => { upload([...e.target.files]); e.target.value = ''; };
 }
 

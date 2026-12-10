@@ -5,7 +5,8 @@
 // mounts it on its account pages (mountDiceDesigner) with its own ctx.
 import { openWindow, getWindow, call, toast, $, $$, esc, uploadImage } from './util.js';
 import { FINISHES, PATTERNS, FONTS, DIE_SLOTS, cleanDiceStyle, cleanDiceSets, inkFor, groupOf, MAX_SETS } from '/shared/dicestyle.js';
-import { previewDice } from './dicepaint.js';
+import { previewDice, clarityOf } from './dicepaint.js';
+import { openInspector, refreshInspector } from './diceinspector.js';
 import { THEMES } from '/shared/themes.js';
 
 const KEY = 'lantern.diceSets';
@@ -47,7 +48,8 @@ export function mountDiceDesigner(el, c) {
   slot = 'set';
   el.innerHTML = `
     <div class="dd">
-      <canvas class="dd-preview" aria-label="Your dice set"></canvas>
+      <div class="dd-preview-wrap"><canvas class="dd-preview" aria-label="Your dice set"></canvas>
+        <button type="button" class="btn small-btn dd-inspect" title="Turn a die round in 3D, up close">🔍 Inspect in 3D</button></div>
       <div class="dd-slots" role="tablist">
         <button type="button" data-slot="set" class="active">Whole set</button>
         ${DIE_SLOTS.map((k) => `<button type="button" data-slot="${k}">${k}</button>`).join('')}
@@ -66,6 +68,7 @@ export function mountDiceDesigner(el, c) {
             <label>Its colour <input type="color" data-f="overlayColor"></label>
             <label>Rim round the faces <select data-f="rim"></select></label>
             <label>Number style <select data-f="font"></select></label>
+            <label class="wide">See-through <input type="range" data-f="clear" min="0" max="90" step="5"> <span class="dd-clear muted small"></span></label>
             <label class="wide">Picture on the highest face
               <span class="row"><label class="btn ghost file small-btn">Choose…<input type="file" accept="image/*" hidden id="dd-pic"></label>
               <button type="button" class="btn ghost small-btn" id="dd-pic-clear" hidden>Remove</button></span>
@@ -87,8 +90,9 @@ export function mountDiceDesigner(el, c) {
   $('[data-f="font"]', body).innerHTML = Object.entries(FONTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   fillSelects();
   for (const el of $$('[data-f]', body)) {
-    el.addEventListener(el.type === 'color' ? 'input' : 'change', () => change(el.dataset.f, el.value));
+    el.addEventListener(el.type === 'color' || el.type === 'range' ? 'input' : 'change', () => change(el.dataset.f, el.value));
   }
+  $('.dd-inspect', body).onclick = () => openInspector({ get: () => ctx.get(), die: slot === 'set' ? 'd20' : slot }).catch((e) => toast(e.message, true));
   $('#dd-own', body).onchange = (e) => {
     const s = structuredClone(ctx.get());
     const { dice, ...base } = s;
@@ -159,6 +163,7 @@ function change(f, v) {
   if (!look) return;
   if (f === 'overlay' || f === 'rim' || f === 'picture') look[f] = v || null;
   else if (f === 'font') look.font = v === 'auto' ? undefined : v;
+  else if (f === 'clear') look.clear = Number(v);
   else look[f] = v;
   if (f === 'body' && look.ink === inkFor(editing().body)) look.ink = inkFor(v); // keep automatic numbers readable
   if (f === 'finish' && FINISHES[v]?.colors) {
@@ -167,6 +172,7 @@ function change(f, v) {
     Object.assign(look, { body, body2, ink, pattern: 'plain' });
     if (look.overlay === v) look.overlay = null;
   }
+  if (f === 'finish') delete look.clear; // a new material starts as see-through as it comes
   if (f === 'overlay' && v) look.overlayColor = FINISHES[v].colors[1];
   ctx.apply(s);
   render();
@@ -191,6 +197,8 @@ function render() {
   el('overlay').value = look.overlay || '';
   el('rim').value = look.rim || '';
   el('font').value = look.font || 'auto';
+  el('clear').value = clarityOf(look);
+  $('.dd-clear', body).textContent = clarityOf(look) ? `${clarityOf(look)}%` : 'solid';
   for (const x of $$('[data-f], #dd-pic', body)) x.disabled = off || (x.dataset.f === 'overlayColor' && !look.overlay);
   // keep locked options unpickable even after a refill
   for (const sel of ['finish', 'overlay', 'rim']) for (const o of el(sel).options) if (locked()[o.value]) o.disabled = true;
@@ -200,6 +208,7 @@ function render() {
     ? (owners.length ? `The whole set, apart from ${owners.join(', ')} (they have looks of their own).` : 'Every die in the set looks like this. Pick a die above to give it a look of its own.')
     : mine ? `Only the ${SLOT_NAMES[slot]} looks like this.` : `The ${SLOT_NAMES[slot]} looks like the rest of the set.`;
   previewDice($('.dd-preview', body), s, { set: true, focus: slot === 'set' ? null : slot }).catch((e) => console.warn('[dice designer]', e));
+  refreshInspector();
   renderSets();
 }
 

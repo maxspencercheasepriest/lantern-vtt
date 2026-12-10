@@ -25,8 +25,9 @@ export function studio(r) {
 }
 
 export function setOpacity(mesh, a) {
-  const base = mesh.userData.opacity ?? 1; // glass dice are see-through to start with
-  for (const m of [].concat(mesh.material)) { m.transparent = a * base < 1; m.opacity = a * base; }
+  const base = mesh.userData.opacity ?? 1;
+  // see-through dice (an alpha map) stay transparent; the inner faces fade with the rest
+  mesh.traverse((o) => { for (const m of [].concat(o.material || [])) { m.transparent = !!m.alphaMap || a * base < 1; m.opacity = a * base; } });
 }
 
 // ---------- making dice ----------
@@ -460,16 +461,15 @@ export function dieMesh(d, style, pic) {
   g.fillStyle = style.ink;
   g.textAlign = 'center'; g.textBaseline = 'middle';
 
-  const pos = [], uv = [];
   const V = shape.vertices;
-  shape.faces.forEach((f, k) => {
+  // first pass: where each face sits in the texture, and the two-tone pattern's shading
+  const info = shape.faces.map((f, k) => {
     const nrm = shape.normals[k];
     const c = [0, 0, 0];
     for (const i of f) for (let a = 0; a < 3; a++) c[a] += V[i][a] / f.length;
     // the face's own up: towards its far corner (d10 kites, triangles) or an edge (d6)
     const far = f.reduce((best, i) => (dist(V[i], c) > dist(V[best], c) + 1e-6 ? i : best), f[0]);
     let upv = d.sides === 6 ? sub(mid(V[f[0]], V[f[1]]), c) : sub(V[far], c);
-    if (d.sides === 10) upv = sub(V[far], c);
     upv = normalise(upv);
     const right = normalise(cross(upv, nrm));
     const rad = Math.max(...f.map((i) => dist(V[i], c)));
@@ -480,17 +480,19 @@ export function dieMesh(d, style, pic) {
       const a = dot(q, right) / rad, b = dot(q, upv) / rad;
       return [(cx + a * half) / cv.width, 1 - (cy - b * half) / cv.height];
     };
-    // triangles (fan) with uvs
-    for (let j = 1; j + 1 < f.length; j++) {
-      for (const i of [f[0], f[j], f[j + 1]]) { pos.push(...V[i]); uv.push(...toUV(V[i])); }
-    }
     if (style.pattern === 'split') {
       // two-tone: each face shades from one colour to the other
       const gr = g.createLinearGradient(cx - half, cy - half, cx + half, cy + half);
       gr.addColorStop(0, style.body); gr.addColorStop(1, style.body2);
       g.save(); g.fillStyle = gr; g.fillRect(col * cell, row * cell, cell, cell); g.restore();
-      g.fillStyle = style.ink;
     }
+    return { f, nrm, c, upv, right, rad, cx, cy, half, toUV };
+  });
+  // what the body looks like before any numbers or rims: the difference is what's engraved (and stays solid on
+  // see-through dice)
+  const plain = g.getImageData(0, 0, cv.width, cv.height);
+  g.fillStyle = style.ink;
+  info.forEach(({ f, c, upv, right, rad, cx, cy, half }, k) => {
     // a rim round the face (gilded, engraved): on the die, and on the metal map when the rim is the only metal
     if (fin.edges || rimMat) {
       const pts = f.map((i) => { const q = sub(V[i], c); return [cx + (dot(q, right) / rad) * half, cy - (dot(q, upv) / rad) * half]; });
@@ -541,14 +543,49 @@ export function dieMesh(d, style, pic) {
       }
     }
   });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.computeVertexNormals();
+  // engraving: numbers and rims sink into the face (a bump map), and stay solid when the die is see-through
+  const clear = clarityOf(style);
+  const done = g.getImageData(0, 0, cv.width, cv.height);
+  const W = cv.width, H = cv.height;
+  const mask = new Float32Array(W * H);
+  for (let i = 0, j = 0; j < mask.length; i += 4, j++) {
+    const diff = Math.abs(done.data[i] - plain.data[i]) + Math.abs(done.data[i + 1] - plain.data[i + 1]) + Math.abs(done.data[i + 2] - plain.data[i + 2]);
+    mask[j] = Math.min(1, diff / 90);
+  }
+  // engraved: inside each number, the top-left wall is in shadow and the bottom-right catches the light
+  // (painted into the colours, so it looks the same on every device and leaves no seams)
+  const o = 2;
+  for (let y = o; y < H - o; y++) for (let x = o; x < W - o; x++) {
+    const j = y * W + x;
+    const e = mask[j + o * W + o] - mask[j - o * W - o];
+    if (!e || !mask[j]) continue;
+    const k = e > 0 ? -70 * e : -35 * e; // darker in the shadow than it is lighter in the light
+    const i = j * 4;
+    done.data[i] = Math.max(0, Math.min(255, done.data[i] + k));
+    done.data[i + 1] = Math.max(0, Math.min(255, done.data[i + 1] + k));
+    done.data[i + 2] = Math.max(0, Math.min(255, done.data[i + 2] + k));
+  }
+  g.putImageData(done, 0, 0);
+  // see-through dice: the body lets light through, the numbers and rims stay solid
+  let ac = null;
+  if (clear) {
+    let ag;
+    [ac, ag] = layer(W, H);
+    const alpha = ag.createImageData(W, H);
+    const bodyA = 1 - (clear / 100) * 0.85;
+    for (let j = 0, i = 0; j < mask.length; j++, i += 4) {
+      const a = 255 * (bodyA + (1 - bodyA) * mask[j]);
+      alpha.data[i] = alpha.data[i + 1] = alpha.data[i + 2] = a; alpha.data[i + 3] = 255;
+    }
+    ag.putImageData(alpha, 0, 0);
+  }
+
+  const geo = bevelledGeometry(shape, info, d.sides);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  const opts = { map: tex, roughness: fin.roughness, metalness: fin.metalness, flatShading: true };
+  tex.anisotropy = 8;
+  const opts = { map: tex, roughness: fin.roughness, metalness: fin.metalness };
+  if (clear) Object.assign(opts, { alphaMap: canvasTexture(ac), transparent: true, roughness: Math.min(fin.roughness, 0.12) });
   const canvasTex = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   if (extra.glowAll) {
     // the whole die glows a little (The First Dice)
@@ -568,15 +605,23 @@ export function dieMesh(d, style, pic) {
   }
   if (extra.glow) Object.assign(opts, { emissiveMap: canvasTex(extra.glow, true), emissive: new THREE.Color('#ffffff'), emissiveIntensity: { obsidian: 1.5, void: 1.6, first: 1.2, molten: 1.6, lantern: 1.3, harvest: 1.5 }[style.finish] || { obsidian: 1.5, void: 1.6, molten: 1.6 }[style.overlay] || 1.1 });
   if (extra.metal) Object.assign(opts, { metalnessMap: canvasTex(extra.metal), metalness: 1, roughness: extra.rimOnlyMetal ? Math.min(fin.roughness, 0.4) : 0.4 });
-  const mat = fin.material && fin.roughness <= 0.2 ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: 1, clearcoatRoughness: 0.06 }) // gems and glassy stone
+  const mat = clear || (fin.material && fin.roughness <= 0.2) ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: clear ? 0.7 : 1, clearcoatRoughness: clear ? 0.12 : 0.05 }) // gems, glass and glassy stone
     : style.finish === 'pearl' ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: 1, clearcoatRoughness: 0.15, iridescence: 0.7, iridescenceIOR: 1.6, sheen: 0.6, sheenColor: new THREE.Color(style.body2) })
-    : style.finish === 'gloss' || style.finish === 'glass' ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: 0.8, clearcoatRoughness: 0.1 })
+    : style.finish === 'gloss' ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: 0.8, clearcoatRoughness: 0.1 })
     : new THREE.MeshStandardMaterial(opts);
   if (style.finish === 'metal') mat.envMapIntensity = 1.5;
   if (fin.material && fin.metalness >= 0.6) mat.envMapIntensity = { silver: 3, first: 2.6 }[style.finish] || 2; // bright metal: silver, gold, iron, dragonbone
+  if (clear) mat.envMapIntensity = 1;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true;
-  if (fin.opacity) { mesh.userData.opacity = fin.opacity; setOpacity(mesh, 1); }
+  if (clear) {
+    // see-through: the far faces' numbers show through, back to front, like a real resin die
+    const inner = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, alphaMap: opts.alphaMap, transparent: true, side: THREE.BackSide, depthWrite: false, roughness: 0.3, metalness: 0, color: new THREE.Color(0.72, 0.72, 0.72) }));
+    inner.renderOrder = -1;
+    mesh.add(inner);
+    mesh.renderOrder = 1;
+  }
+  mesh.userData.opacity = 1;
   return mesh;
 }
 
@@ -586,6 +631,96 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const normalise = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const canvasTexture = (c) => new THREE.CanvasTexture(c);
+
+/** How see-through a die is, 0–90: its own setting, or its material's (glass, the gems). */
+export function clarityOf(style) {
+  if (Number.isFinite(style?.clear)) return style.clear;
+  const op = FINISHES[style?.finish]?.opacity;
+  return op ? Math.min(70, Math.round((1 - op) * 250)) : 0;
+}
+
+// how far in from each corner the rounded edges start (a d6 has edges of 1)
+const BEVEL = { 4: 0.06, 6: 0.085, 8: 0.07, 10: 0.065, 12: 0.065, 20: 0.06 };
+/**
+ * The die with rounded edges and corners, like a real one: each face shrinks in a little, a strip that curves from
+ * one face's normal to the next joins them, and a small cap rounds each corner. The faces keep the whole of their
+ * square of the texture; the strips and caps take the colour at their face's corner (the body, or the rim).
+ */
+function bevelledGeometry(shape, info, sides) {
+  const V = shape.vertices, w = BEVEL[sides] || 0.065;
+  const pos = [], nor = [], uv = [];
+  const tri = (P, N, U) => {
+    // keep each triangle facing outwards
+    const n = cross(sub(P[1], P[0]), sub(P[2], P[0]));
+    const want = add3(add3(N[0], N[1]), N[2]);
+    const order = dot(n, want) < 0 ? [0, 2, 1] : [0, 1, 2];
+    for (const i of order) { pos.push(...P[i]); nor.push(...N[i]); uv.push(...U[i]); }
+  };
+  // each face's corners pulled in towards its middle
+  const inset = info.map(({ f, c }) => new Map(f.map((i) => [i, add3(V[i], scale3(normalise(sub(c, V[i])), w * 1.6))])));
+  const cornerUV = info.map(({ f, toUV }) => new Map(f.map((i) => [i, toUV(V[i])])));
+  // faces: their own flat part, the texture square stretched over it
+  info.forEach(({ f, nrm }, k) => {
+    for (let j = 1; j + 1 < f.length; j++) {
+      const ids = [f[0], f[j], f[j + 1]];
+      tri(ids.map((i) => inset[k].get(i)), [nrm, nrm, nrm], ids.map((i) => cornerUV[k].get(i)));
+    }
+  });
+  // which two faces share an edge
+  const facesOf = (a, b) => info.map((x, k) => (x.f.includes(a) && x.f.includes(b) ? k : -1)).filter((k) => k >= 0);
+  // the middle of the rounded strip at corner `v` between faces k1 and k2 (pushed out towards the old sharp edge)
+  const midCache = new Map();
+  const midAt = (v, k1, k2) => {
+    const key = `${v}:${Math.min(k1, k2)}:${Math.max(k1, k2)}`;
+    if (!midCache.has(key)) {
+      const m = lerp3(inset[k1].get(v), inset[k2].get(v), 0.5);
+      midCache.set(key, { p: lerp3(m, V[v], 0.42), n: normalise(add3(info[k1].nrm, info[k2].nrm)) });
+    }
+    return midCache.get(key);
+  };
+  // edge strips: half on each face's side, each half coloured from its own face
+  const seen = new Set();
+  info.forEach(({ f }, k) => {
+    f.forEach((a, j) => {
+      const b = f[(j + 1) % f.length];
+      const [k1, k2] = facesOf(a, b);
+      if (k2 === undefined) return;
+      const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const ma = midAt(a, k1, k2), mb = midAt(b, k1, k2);
+      for (const kk of [k1, k2]) {
+        const n = info[kk].nrm, ua = cornerUV[kk].get(a), ub = cornerUV[kk].get(b);
+        tri([inset[kk].get(a), inset[kk].get(b), mb.p], [n, n, mb.n], [ua, ub, ub]);
+        tri([inset[kk].get(a), mb.p, ma.p], [n, mb.n, ma.n], [ua, ub, ua]);
+      }
+    });
+  });
+  // corner caps: a little dome over each corner, a slice per face
+  V.forEach((v, vi) => {
+    const around = info.map((x, k) => (x.f.includes(vi) ? k : -1)).filter((k) => k >= 0);
+    if (!around.length) return;
+    const avg = around.reduce((s3, k) => add3(s3, scale3(inset[k].get(vi), 1 / around.length)), [0, 0, 0]);
+    const cp = lerp3(avg, v, 0.4), cn = normalise(v);
+    for (const k of around) {
+      const f = info[k].f, j = f.indexOf(vi);
+      const prev = f[(j - 1 + f.length) % f.length], next = f[(j + 1) % f.length];
+      const kp = facesOf(vi, prev).find((x) => x !== k), kn = facesOf(vi, next).find((x) => x !== k);
+      const u = cornerUV[k].get(vi), n = info[k].nrm, p = inset[k].get(vi);
+      if (kp !== undefined) { const m = midAt(vi, k, kp); tri([cp, m.p, p], [cn, m.n, n], [u, u, u]); }
+      if (kn !== undefined) { const m = midAt(vi, k, kn); tri([cp, p, m.p], [cn, n, m.n], [u, u, u]); }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return geo;
+}
+const scale3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 
 // ---------- previews: the Dice tab's (a d20 and a d6) and the dice designer's (the whole set) ----------
 const previews = new Map(); // canvas → its renderer and dice
@@ -601,12 +736,16 @@ export async function previewDice(cv, style, { set = false, focus = null } = {})
     const r = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.toneMappingExposure = 1.05;
     const scene = new THREE.Scene();
     scene.environment = studio(r);
     scene.add(new THREE.HemisphereLight(0xfff4e0, 0x30303a, 1.3));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
     sun.position.set(3, 4, 6);
-    scene.add(sun);
+    const rim = new THREE.DirectionalLight(0xa8c4ff, 1.4);
+    rim.position.set(-4, 3, -5);
+    scene.add(sun, rim);
     const camera = new THREE.PerspectiveCamera(30, 2, 0.1, 100);
     camera.position.set(0, 0, 7.5);
     pv = { cv, r, scene, camera, dice: [], t0: performance.now(), ticket: 0, set: false, focus: null };
@@ -640,7 +779,7 @@ export async function previewDice(cv, style, { set = false, focus = null } = {})
   const pics = await Promise.all(looks.map((st) => picture(st.picture)));
   if (ticket !== pv.ticket) return;
   if (pv.set !== set) { pv.set = set; pv.cv.width = 0; } // makes the tick re-fit the camera
-  for (const m of pv.dice) { pv.scene.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.emissiveMap?.dispose(); m.material.metalnessMap?.dispose(); m.material.dispose(); }
+  for (const m of pv.dice) { pv.scene.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.emissiveMap?.dispose(); m.material.metalnessMap?.dispose(); m.material.bumpMap?.dispose(); m.material.alphaMap?.dispose(); m.material.dispose(); }
   pv.dice = row.map(([slot, sides, kind], i) => {
     const values = valuesFor(kind, sides);
     const top = kind === 'tens' ? 0 : sides;

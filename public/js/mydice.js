@@ -4,7 +4,8 @@
 // campaign starts with them too.
 import { store, call, toast, $, esc, uploadImage } from './util.js';
 import { FINISHES, PATTERNS, PRESETS, cleanDiceStyle, defaultStyle, inkFor, groupOf } from '/shared/dicestyle.js';
-import { previewDice } from './dicepaint.js';
+import { previewDice, clarityOf } from './dicepaint.js';
+import { openInspector, refreshInspector } from './diceinspector.js';
 import { openDesigner, designerUnlocks, designerRefresh } from './dicedesigner.js';
 import { tokenDesignerUnlocks } from './tokendesigner.js';
 import { THEMES } from '/shared/themes.js';
@@ -55,6 +56,7 @@ export function initMyDice(sock) {
       // a material starts in its own colours (Oak in oak brown, Jade in green…); change them after if you like
       const mat = id === 'finish' && FINISHES[next.finish]?.colors;
       if (mat) Object.assign(next, { body: mat[0], body2: mat[1], ink: mat[2], pattern: 'plain' });
+      if (id === 'finish') delete next.clear; // a new material starts as see-through as it comes
       set(next);
     });
   }
@@ -70,6 +72,8 @@ export function initMyDice(sock) {
   const showMatch = () => { const t = THEMES[store.settings?.theme]; match.hidden = !t?.dice; if (t?.dice) match.textContent = `${t.icon} Dice to match the game (${t.name})`; };
   store.on('settings', showMatch);
   match.onclick = () => { const t = THEMES[store.settings?.theme]; if (t?.dice) set({ ...t.dice, picture: current().picture || null }); };
+  $('#mydice-clear').oninput = (e) => set({ ...current(), clear: Number(e.target.value) });
+  $('#mydice-inspect').onclick = () => openInspector({ get: current }).catch((e) => toast(e.message, true));
   $('#mydice-designer').onclick = () => openDesigner({ get: current, apply: set, unlocks: () => unlocks, socket });
 
   // what this campaign has saved for you; if nothing yet, bring your dice from your last campaign
@@ -119,6 +123,7 @@ function show() {
   $('#mydice-ink').value = s.ink;
   $('#mydice-pattern').value = s.pattern;
   $('#mydice-finish').value = s.finish;
+  $('#mydice-clear').value = clarityOf(s);
   $('#mydice-body2').closest('label').style.opacity = s.pattern === 'plain' ? 0.5 : 1;
   $('#mydice-pic-clear').hidden = !s.picture;
   const own = Object.keys(s.dice || {});
@@ -128,4 +133,5 @@ function show() {
   designerRefresh();
   const box = $('#mydice-preview');
   if (box.offsetParent) previewDice(box, s).catch((e) => console.warn('[dice preview]', e));
+  refreshInspector();
 }

@@ -695,7 +695,11 @@ The GM picks how dice behave on each scene in **Scene → 3D dice**:
 - **Pattern:** plain, marble, speckled or two-tone.
 - **Finish:** gloss, matte, metal, glass (see-through) or pearl, and fifteen materials: Iron, Oak, Copper (with green patina), Bone, Garnet (a see-through gem), Jade, Silver (engraved), Obsidian (glowing red veins and numbers), Arcane (a purple nebula), Dragonbone (scales), Celestial (a starry blue gem), Eldritch, Royal (red enamel with gold rims), Void (glowing numbers in the dark) and The First Dice (glowing gold). Each starts in its own colours, and you can recolour it: the second colour is the veins, grain, patina, nebula, rims or scrollwork. There are also seven creator materials (Wood, Stone, Gold leaf, Ivory, Galaxy, Molten and Runes), three game master materials (Lantern, amber glass with a flame inside; Ink and quill; Keeper’s seal, tooled leather and gilt) and four seasonal ones (Frost, Blossom, Sunburst and Harvest, a pumpkin with glowing numbers). In the desktop app they're all yours. On a Lantern Plus server you earn them: the fifteen by playing, the creator seven by publishing modules, updating them and getting reviews, the game master three by running sessions, and each seasonal one by playing during its season.
 - **Picture on the top face:** any picture you choose goes where the highest number would be: the 20 on a d20, the 6 on a d6, the 00 on a percentile die. Square pictures with a simple shape read best.
+- **See-through:** from solid to clear as glass, for any dice. The numbers and rims stay solid, and you can see the far faces' numbers through the die. Glass and the gems start see-through.
 - A row of ready-made sets to start from, and a preview that turns as you change things.
+- **🔍 Inspect in 3D** shows one die big: drag to turn it, scroll or pinch to zoom, double-click to reset, and pick the light (studio, candlelight, on the table, a torch in the dark). It follows your changes as you make them, here and in the dice designer.
+
+The dice have rounded edges and engraved numbers, and soft shadows on the table.
 
 Your dice are saved with the campaign under your name, so they follow you onto another device in the same game. A new campaign in the same browser starts with your last dice.
 

@@ -62,3 +62,12 @@ test('dice designer: per-die looks, overlays, rims, fonts, and saved sets', asyn
   assert.equal(sets.length, MAX_SETS);
   assert.ok(!sets.some((x) => x.name === 'Dup' || x.name === 'Bad id'));
 });
+
+test('see-through is kept between 0 and 90, and left out means the material’s own', () => {
+  assert.equal(cleanDiceStyle({ body: '#112233', clear: 55 }).clear, 55);
+  assert.equal(cleanDiceStyle({ body: '#112233', clear: 400 }).clear, 90);
+  assert.equal(cleanDiceStyle({ body: '#112233', clear: -3 }).clear, 0);
+  assert.equal('clear' in cleanDiceStyle({ body: '#112233' }), false);
+  assert.equal('clear' in cleanDiceStyle({ body: '#112233', clear: 'lots' }), false);
+  assert.equal(cleanDiceStyle({ body: '#112233', dice: { d20: { body: '#445566', clear: 70 } } }).dice.d20.clear, 70);
+});

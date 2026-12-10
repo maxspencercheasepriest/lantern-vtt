@@ -254,6 +254,7 @@
             <label>Numbers <input type="color" id="mydice-ink"></label>
             <label>Pattern <select id="mydice-pattern"></select></label>
             <label>Finish <select id="mydice-finish"></select></label>
+            <label>See-through <input type="range" id="mydice-clear" min="0" max="90" step="5" title="0 = solid, 90 = clear as glass"></label>
             <label>Picture on the top face
               <span class="row"><label class="btn ghost file small-btn">Choose…<input type="file" id="mydice-pic" accept="image/*" hidden></label>
               <button type="button" class="btn ghost small-btn" id="mydice-pic-clear" hidden>Remove</button></span>
@@ -261,6 +262,7 @@
           </div>
           <p class="muted small" id="mydice-mixed" hidden></p>
           <button type="button" class="btn small-btn" id="mydice-match" hidden></button>
+          <button type="button" class="btn small-btn" id="mydice-inspect" title="Turn a die round in 3D, up close">🔍 Inspect in 3D</button>
           <button type="button" class="btn small-btn" id="mydice-designer" title="Your whole set: a look for each die, materials mixed, saved sets">🎨 Dice designer…</button>
           <p class="muted small" id="mydice-unlocks" hidden></p>
           <p class="muted small" id="mydice-note">Everyone sees your rolls in these dice. Saved for you in this campaign.</p>

@@ -105,6 +105,8 @@ export function cleanDiceStyle(s, nested = false) {
   }
   if (isMaterial(s.rim)) out.rim = RENAMED[s.rim] || s.rim;
   if (Object.hasOwn(FONTS, s.font) && s.font !== 'auto') out.font = s.font;
+  // see-through, 0 (solid) – 90 (clear as glass); left out = the material's own (glass and the gems are already)
+  if (s.clear !== undefined && s.clear !== null && s.clear !== '' && Number.isFinite(Number(s.clear))) out.clear = Math.max(0, Math.min(90, Math.round(Number(s.clear))));
   if (!nested && s.dice && typeof s.dice === 'object') {
     const dice = {};
     for (const k of DIE_SLOTS) { const d = cleanDiceStyle(s.dice[k], true); if (d) dice[k] = d; }

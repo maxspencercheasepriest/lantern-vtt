@@ -1097,3 +1097,16 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .mood-flash { position: absolute; inset: 0; z-index: 3; pointer-events: none; mix-blend-mode: screen; animation: mood-flash .6s ease-out forwards; }
 @keyframes mood-flash { 0% { opacity: .85 } 12% { opacity: .2 } 20% { opacity: .7 } 100% { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .mood { animation: none !important; } }
+
+/* ---------- the dice inspector (diceinspector.js): one die, big, turned by hand ---------- */
+.dd-preview-wrap { position: relative; }
+.dd-preview-wrap .dd-inspect { position: absolute; right: 8px; bottom: 8px; }
+.dice-inspector { position: fixed; inset: 4vh 4vw; z-index: 80; display: flex; flex-direction: column; background: radial-gradient(ellipse at 50% 55%, #2a2730, #0c0c0e 75%); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 30px 120px #000d; overflow: hidden; }
+.dice-inspector .di-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: #18181bcc; border-bottom: 1px solid var(--line); }
+.dice-inspector .di-dice { display: flex; gap: 4px; }
+.dice-inspector .di-dice button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line-2); background: transparent; color: inherit; cursor: pointer; font: 600 13px var(--mono, monospace); }
+.dice-inspector .di-dice button.on { border-color: var(--amber); color: var(--amber-2, #f0c070); background: #2a1f0a; }
+.dice-inspector .grow { flex: 1; }
+.dice-inspector .di-canvas { flex: 1; width: 100%; min-height: 0; display: block; cursor: grab; touch-action: none; }
+.dice-inspector .di-canvas:active { cursor: grabbing; }
+.dice-inspector .di-hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; margin: 0; pointer-events: none; }

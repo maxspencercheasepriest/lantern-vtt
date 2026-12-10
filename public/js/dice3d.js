@@ -71,8 +71,10 @@ async function ensure() {
   renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.VSMShadowMap; // soft shadows that spread as a die lifts off the table
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping; // film-like highlights without shifting the dice's colours
+  renderer.toneMappingExposure = 1.05;
   renderer.autoClear = false;
   const env = studio(renderer);
   for (const k of ['screen', 'table']) {
@@ -129,14 +131,20 @@ async function start(p, finish) {
   const aw = p.rect.w / p.s, ah = p.rect.h / p.s; // arena in units
   // light and a floor that only catches shadows
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(aw * 0.3, -ah * 0.1, 30);
+  sun.position.set(-aw * 0.15, ah * 0.35, 22); // from the top left, low enough that flat faces don't mirror it straight back
   sun.target.position.set(aw * 0.5, -ah * 0.5, 0);
   sun.castShadow = true;
   const sc = sun.shadow.camera;
   sc.left = -aw; sc.right = aw; sc.top = ah; sc.bottom = -ah; sc.near = 1; sc.far = 80;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0015;
-  group.add(sun, sun.target);
+  sun.shadow.radius = 10;
+  sun.shadow.blurSamples = 16;
+  // a cool light from behind picks out the rounded edges
+  const rim = new THREE.DirectionalLight(0xa8c4ff, 1.1);
+  rim.position.set(aw * 0.7, ah * 0.6, 12);
+  rim.target.position.set(aw * 0.5, -ah * 0.5, 0);
+  group.add(sun, sun.target, rim, rim.target);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(aw * 1.2, ah * 1.2), new THREE.ShadowMaterial({ opacity: 0.35 }));
   floor.position.set(aw / 2, -ah / 2, 0);
   floor.receiveShadow = true;
@@ -216,7 +224,7 @@ function step(th, now) {
     th.bodies.forEach((m, k) => setOpacity(m, a * (p.dice[k].kept ? 1 : 0.35)));
     if (a <= 0) {
       th.layer.scene.remove(th.group);
-      th.group.traverse((o) => { o.geometry?.dispose?.(); for (const mt of [].concat(o.material || [])) { mt.map?.dispose?.(); mt.emissiveMap?.dispose?.(); mt.metalnessMap?.dispose?.(); mt.dispose?.(); } });
+      th.group.traverse((o) => { o.geometry?.dispose?.(); for (const mt of [].concat(o.material || [])) { mt.map?.dispose?.(); mt.emissiveMap?.dispose?.(); mt.metalnessMap?.dispose?.(); mt.bumpMap?.dispose?.(); mt.alphaMap?.dispose?.(); mt.dispose?.(); } });
       th.label?.remove();
       throws.delete(th);
     }

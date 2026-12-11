@@ -112,7 +112,7 @@ export function drawUp() {
   }
   if (p.kind === 'stamp') {
     const d = p.shape;
-    call(socket, 'draw:add', { kind: d.kind, pts: d.pts.map((v) => Math.round(v * 10) / 10), color: d.color, width: d.width, fill: true, gmOnly: store.isGM && opts.gmOnly }).catch(fail);
+    call(socket, 'draw:add', { kind: d.kind, pts: d.pts.map((v) => Math.round(v * 10) / 10), color: d.color, width: d.width, fill: true, gmOnly: store.isGM && (opts.gmOnly || store.layer === 'gm') }).catch(fail);
     return;
   }
   let pts = p.pts;
@@ -121,7 +121,7 @@ export function drawUp() {
   if (p.kind !== 'free' && Math.hypot(x2 - x1, y2 - y1) * api.zoom() < 4) return; // a click, not a shape
   if (p.kind === 'free' && pts.length < 4) return;
   if (pts.length > 4000) pts = pts.slice(0, 4000);
-  call(socket, 'draw:add', { kind: p.kind, pts: pts.map((v) => Math.round(v * 10) / 10), color: p.color, width: p.width, fill: p.fill, gmOnly: store.isGM && opts.gmOnly }).catch(fail);
+  call(socket, 'draw:add', { kind: p.kind, pts: pts.map((v) => Math.round(v * 10) / 10), color: p.color, width: p.width, fill: p.fill, gmOnly: store.isGM && (opts.gmOnly || store.layer === 'gm') }).catch(fail);
 }
 export const drawing = () => !!pending;
 /** A second finger landed: this was a pinch, not a stroke. */
@@ -211,7 +211,7 @@ function openTextBox(w, e) {
   const submit = () => {
     const text = box.value.trim();
     closeTextBox();
-    if (text) call(socket, 'draw:add', { kind: 'text', pts: [w.x, w.y], text, size, color: opts.color, width: opts.width, gmOnly: store.isGM && opts.gmOnly }).catch(fail);
+    if (text) call(socket, 'draw:add', { kind: 'text', pts: [w.x, w.y], text, size, color: opts.color, width: opts.width, gmOnly: store.isGM && (opts.gmOnly || store.layer === 'gm') }).catch(fail);
   };
   box.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') submit(); if (ev.key === 'Escape') closeTextBox(); };
   box.onblur = submit;

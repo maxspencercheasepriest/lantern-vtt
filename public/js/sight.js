@@ -58,7 +58,7 @@ export function computeViews(drag) {
   const shared = sc.fog.shared !== false;
   const views = [];
   for (const t of sc.tokens) {
-    if (t.hidden || !V.isPlayerToken(t)) continue;
+    if (V.secretToken(t) || !V.isPlayerToken(t)) continue;
     if (!store.isGM && !shared && !mine(t)) continue;
     const pos = drag && drag.id === t.id ? drag : t;
     const origin = V.tokenCenter({ ...t, x: pos.x, y: pos.y }, g);
@@ -87,7 +87,7 @@ export const radiusWorld = () => (sceneNow()?.fog.radius || 0) * (sceneNow()?.ma
 /** Should this token be drawn for me? (Players don't see enemies their party can't see.) */
 export function tokenShown(t, views, g) {
   if (!seeingAsPlayer()) return true;
-  if (V.isPlayerToken(t)) return true; // the party can always see each other
+  if (V.isPlayerToken(t) || t.layer === 'map') return true; // the party can always see each other; scenery is the map's
   const [x, y] = V.tokenCenter(t, g);
   return V.pointVisible(x, y, views, radiusWorld());
 }

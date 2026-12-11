@@ -92,7 +92,13 @@ export function pointInPolygon(x, y, poly) {
 export const tokenCenter = (t, gridSize) => [t.x + (t.size * gridSize) / 2, t.y + (t.size * gridSize) / 2];
 
 /** The tokens whose eyes players see through: any token a player owns. */
-export const isPlayerToken = (t) => (t.owners || []).length > 0;
+// Map layers: 'map' (scenery under everything, players see it), 'tokens' (the usual), 'gm' (the GM's alone).
+// A token with no layer is on 'tokens'. Walls are the fourth layer, drawn by the Walls tool.
+export const LAYERS = ['map', 'tokens', 'gm'];
+export const layerOf = (t) => (t && (t.layer === 'map' || t.layer === 'gm') ? t.layer : 'tokens');
+/** Kept from the players: hidden, or on the GM layer. */
+export const secretToken = (t) => !!t.hidden || t.layer === 'gm';
+export const isPlayerToken = (t) => (t.owners || []).length > 0 && layerOf(t) === 'tokens';
 
 /** Can a point be seen from any of these viewpoints? `views` = [{ origin, poly }] */
 export function pointVisible(x, y, views, radius = 0) {

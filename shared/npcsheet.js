@@ -8,7 +8,7 @@
 //
 // D&D 5e NPCs come straight from the SRD monster list (public/rules/dnd5e/monsters.json) via monsterSheet().
 
-export const NPC_LIMITS = { name: 60, group: 40, about: 4000, npcs: 500 };
+export const NPC_LIMITS = { name: 60, group: 300, about: 4000, npcs: 500 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const VALUE_KEYS = ['value', 'level', 'die'];

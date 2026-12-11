@@ -1,9 +1,13 @@
 // Story notes: the GM's adventure prep (shared with players when you choose) and players' own notes.
 import { $, esc, store, call, toast, debounce, openWindow, getWindow } from './util.js';
 import { renderMarkdown, plainText } from './markdown.js';
+import { buildTree, treeHtml, wireTree, openFolders, askInline } from './foldertree.js';
+import { joinPath, nameOf, parentOf, showPath, ancestorsOf } from '../../shared/folders.js';
 
 let socket;
 export let notes = [];
+let folders = []; // your own folders, empty ones included
+const opened = openFolders('notes');
 const open = new Map(); // id -> { mode, dirty }
 
 export function initNotes(s) {
@@ -16,34 +20,117 @@ export function initNotes(s) {
     for (const n of notes) refreshWindow(n.id);
     for (const [id] of open) if (!notes.find((n) => n.id === id)) getWindow(`note:${id}`)?.close();
   });
+  socket.on('notes:folders', (list) => { folders = Array.isArray(list) ? list : []; renderNotesList(); });
 }
+
+const myOwner = () => (store.isGM ? '' : store.me);
+/** Every folder you have: the empty ones and the ones your notes are in. */
+export const myFolders = () => [...new Set([...folders, ...notes.filter((n) => n.owner === myOwner()).map((n) => n.folder || '')].flatMap(ancestorsOf))]
+  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
 const isMine = (n) => (n.owner === '' ? store.isGM : n.owner === store.me);
 const shareText = (s) => (s === 'all' ? 'Shared with everyone' : Array.isArray(s) ? `Shared with ${s.join(', ')}` : 'Private');
 
+let adding = null; // { owner, parent }: a new folder being named
+
 export function renderNotesList() {
   const box = $('#notes-list');
   if (!box) return;
-  const visible = [...notes].sort((a, b) => (a.folder || '').localeCompare(b.folder || '') || a.title.localeCompare(b.title, undefined, { numeric: true }));
-  if (!visible.length) {
-    box.innerHTML = `<p class="muted small">${store.isGM ? 'Keep your adventure here: scenes, NPCs, clues, read-aloud text. Notes stay private until you share them.' : 'Your own notes, and anything the GM shares, appear here.'}</p>`;
+  if (!notes.length && !folders.length) {
+    box.innerHTML = `<p class="muted small">${store.isGM ? 'Keep your adventure here: scenes, NPCs, clues, read-aloud text. Notes stay private until you share them. Make folders, and folders inside them, with <b>+ Folder</b>.' : 'Your own notes, and anything the GM shares, appear here.'}</p>`;
     return;
   }
-  const groups = new Map();
-  for (const n of visible) {
-    const g = n.owner === '' ? (n.folder || (store.isGM ? 'Notes' : 'From the GM')) : n.owner === store.me ? `My notes${n.folder ? ` · ${n.folder}` : ''}` : `${n.owner}'s notes`;
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(n);
-  }
-  box.innerHTML = [...groups].map(([g, list]) => `<h3>${esc(g)}</h3><ul class="note-list">${list.map((n) => `
-    <li><button data-id="${n.id}"><span class="t">${esc(n.title)}</span>
-      <span class="m">${isMine(n) ? `<span class="${n.share === 'none' ? '' : 'on'}">${esc(shareText(n.share))}</span>` : ''}</span></button></li>`).join('')}</ul>`).join('');
-  box.querySelectorAll('button[data-id]').forEach((b) => (b.onclick = () => openNote(b.dataset.id)));
+  const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true });
+  // one section per owner: yours first (with your empty folders), then the GM's, then other players'
+  const owners = [...new Set(notes.map((n) => n.owner))];
+  const me = myOwner();
+  const order = [me, ...owners.filter((o) => o !== me).sort((a, b) => (a !== '') - (b !== '') || a.localeCompare(b))];
+  const sections = order.map((owner) => {
+    const mine = owner === me;
+    const list = notes.filter((n) => n.owner === owner).sort(byTitle);
+    if (!mine && !list.length) return null;
+    const title = owner === '' ? (store.isGM ? 'Notes' : 'From the GM') : mine ? 'My notes' : `${owner}'s notes`;
+    return { owner, mine, title, tree: buildTree(list, (n) => n.folder, mine ? folders : []) };
+  }).filter(Boolean);
+  const noteLi = (n) => `<li><button data-id="${n.id}" ${isMine(n) ? `data-drag="note:${n.id}"` : ''}><span class="t">${esc(n.title)}</span>
+      <span class="m">${isMine(n) ? `<span class="${n.share === 'none' ? '' : 'on'}">${esc(shareText(n.share))}</span>` : ''}</span></button></li>`;
+  const optsFor = (sec) => ({
+    key: `${store.room || ''}|${sec.owner}`,
+    editable: sec.mine,
+    ulClass: 'note-list',
+    isOpen: (k, f) => opened.has(k) || (adding && adding.owner === sec.owner && (adding.parent === f.path || adding.parent.startsWith(`${f.path}/`))),
+    item: noteLi,
+    acts: sec.mine ? () => `<button class="iconbtn" data-fa="note" title="New note in this folder">＋</button><button class="iconbtn" data-fa="folder" title="New folder inside this one">📁</button><button class="iconbtn" data-fa="rename" title="Rename">✎</button><button class="iconbtn" data-fa="delete" title="Delete the folder (its notes move up a level)">✕</button>` : null,
+    before: (node) => (adding && adding.owner === sec.owner && adding.parent === node.path ? '<div class="ft-new"><span class="ft-icon"></span><span class="ft-ask"></span></div>' : ''),
+  });
+  box.innerHTML = sections.map((sec, i) => `<section class="ft-sec" data-sec="${i}">
+      <div class="ft-head" ${sec.mine ? 'data-drop=""' : ''}><h3>${esc(sec.title)}</h3><span class="muted small">${sec.tree.count || ''}</span><span style="flex:1"></span>
+        ${sec.mine ? '<button class="btn ghost small" data-fa="root-folder" title="A new folder at the top">+ Folder</button>' : ''}</div>
+      <div class="ft-root">${treeHtml(sec.tree, optsFor(sec))}</div></section>`).join('');
+  sections.forEach((sec, i) => {
+    const el = box.querySelector(`[data-sec="${i}"]`);
+    const opts = optsFor(sec);
+    const wire = (root) => {
+      root.querySelectorAll('button[data-id]').forEach((b) => { if (!b.onclick) b.onclick = () => openNote(b.dataset.id); });
+      if (!sec.mine) return;
+      root.querySelectorAll('[data-fa]').forEach((b) => {
+        if (b.onclick) return;
+        const d = b.closest('details.ft');
+        const path = d ? d.dataset.path : '';
+        b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); folderAction(b.dataset.fa, path, d); };
+      });
+      const ask = root.querySelector('.ft-ask');
+      if (ask && adding) {
+        const parent = adding.parent;
+        askInline(ask, '', 'Folder name').then((name) => {
+          adding = null;
+          if (!name) return renderNotesList();
+          call(socket, 'notes:folder:add', { path: joinPath(parent, name) })
+            .then(() => { if (parent) opened.set(`${opts.key}|${parent}`, true); })
+            .catch((er) => { toast(er.message, true); renderNotesList(); });
+        });
+      }
+    };
+    wireTree(el, {
+      tree: sec.tree, opts, state: opened, afterOpen: wire,
+      onDrop: sec.mine ? (kind, id, to) => moveTo(kind, id, to) : null,
+    });
+  });
 }
 
-export async function newNote() {
+async function moveTo(kind, id, to) {
   try {
-    const { id } = await call(socket, 'notes:create', { title: 'New note', body: '' });
+    if (kind === 'note') {
+      const n = notes.find((x) => x.id === id);
+      if (n && (n.folder || '') !== to) await call(socket, 'notes:update', { id, folder: to });
+    } else if (kind === 'folder') {
+      if (id === to || parentOf(id) === to || to.startsWith(`${id}/`)) return;
+      await call(socket, 'notes:folder:move', { path: id, to: joinPath(to, nameOf(id)) });
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function folderAction(a, path, d) {
+  try {
+    if (a === 'root-folder' || a === 'folder') {
+      adding = { owner: myOwner(), parent: a === 'folder' ? path : '' };
+      renderNotesList();
+    } else if (a === 'note') {
+      await newNote(path);
+    } else if (a === 'rename') {
+      const name = await askInline(d.querySelector(':scope > summary .ft-name'), nameOf(path), 'Folder name');
+      if (name && name !== nameOf(path)) await call(socket, 'notes:folder:move', { path, to: joinPath(parentOf(path), name) });
+    } else if (a === 'delete') {
+      const inside = notes.filter((n) => n.owner === myOwner() && ((n.folder || '') === path || (n.folder || '').startsWith(`${path}/`))).length;
+      if (inside && !confirm(`Delete the folder “${nameOf(path)}”? Its ${inside} note${inside === 1 ? '' : 's'} (and any folders inside) move up to ${parentOf(path) ? `“${nameOf(parentOf(path))}”` : 'the top'}.`)) return;
+      await call(socket, 'notes:folder:delete', { path });
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+export async function newNote(folder = '') {
+  try {
+    const { id } = await call(socket, 'notes:create', { title: 'New note', body: '', folder: typeof folder === 'string' ? folder : '' });
     setTimeout(() => openNote(id, 'edit'), 150);
   } catch (e) { toast(e.message, true); }
 }
@@ -83,8 +170,8 @@ function draw(id) {
     if (w.body.querySelector('.note-edit')) return; // already editing
     w.body.innerHTML = `
       <div class="note-edit">
-        <div class="row"><input class="n-title" value="${esc(n.title)}" maxlength="120" placeholder="Title"><input class="n-folder" value="${esc(n.folder || '')}" maxlength="60" placeholder="Folder" list="note-folders"></div>
-        <datalist id="note-folders">${[...new Set(notes.map((x) => x.folder).filter(Boolean))].map((f) => `<option value="${esc(f)}">`).join('')}</datalist>
+        <div class="row"><input class="n-title" value="${esc(n.title)}" maxlength="120" placeholder="Title"><input class="n-folder" value="${esc(n.folder || '')}" maxlength="1000" placeholder="Folder, e.g. Chapter 1/Clues" title="Folders inside folders: put / between them" list="note-folders-${n.id}"></div>
+        <datalist id="note-folders-${n.id}">${myFolders().map((f) => `<option value="${esc(f)}">`).join('')}</datalist>
         <textarea class="n-body" spellcheck="true" placeholder="Write here. # Heading, **bold**, > read-aloud text, - lists, | tables |, [[Other note]], [[pdf:Book title#12]], [[monster:Goblin]]">${esc(n.body)}</textarea>
         <div class="row"><button class="btn primary" data-a="done">Done</button><span class="muted small saved"></span><span style="flex:1"></span><button class="btn ghost danger" data-a="delete">Delete</button></div>
       </div>`;
@@ -106,7 +193,7 @@ function draw(id) {
   w.body.innerHTML = `
     <div class="note-read">
       <div class="row note-tools">
-        ${n.folder ? `<span class="muted small">${esc(n.folder)}</span>` : ''}<span style="flex:1"></span>
+        ${n.folder ? `<span class="muted small" title="Folder">📁 ${esc(showPath(n.folder))}</span>` : ''}<span style="flex:1"></span>
         ${mine ? `<span class="muted small">${esc(shareText(n.share))}</span><button class="btn" data-a="share">Share…</button>` : `<span class="muted small">by ${esc(n.owner || 'the GM')}</span>`}
         ${mine && store.isGM && n.share !== 'all' ? '<button class="btn" data-a="reveal" title="Share with everyone and post it in chat">Reveal to players</button>' : ''}
         ${mine ? '<button class="btn primary" data-a="edit">Edit</button>' : ''}

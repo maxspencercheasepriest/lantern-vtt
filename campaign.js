@@ -1,6 +1,7 @@
 // Campaign state beyond the map: ruleset choice, combat tracker and story notes.
 // Pure-ish helpers; server.js wires them to sockets and handles permissions.
 import crypto from 'node:crypto';
+import { cleanPath, ancestorsOf, FOLDER_LIMITS } from './shared/folders.js';
 
 export const RULESETS = {
   generic: { name: 'Generic', init: { kind: 'roll', dice: '1d20' }, grid: { unitsPerSquare: 5, unitName: 'ft' } },
@@ -187,12 +188,30 @@ export function cleanNote(n, existing = {}) {
     if (typeof n.body === 'string' && n.body.length > 200_000) throw new Error('Note too long');
     out.body = str(n.body, 200_000);
   }
-  if ('folder' in n) out.folder = str(n.folder, 60).trim();
+  if ('folder' in n) out.folder = cleanPath(str(n.folder, FOLDER_LIMITS.path * 2));
   if ('share' in n) {
     const s = n.share;
     out.share = s === 'all' ? 'all' : Array.isArray(s) && s.length ? [...new Set(s.map((x) => str(x, 32)).filter(Boolean))].slice(0, 50) : 'none';
   }
   return out;
+}
+
+/** Saved note folders: { owner: [paths] }, each list cleaned, deduplicated and without folders above others. */
+export function cleanNoteFolders(f) {
+  const out = {};
+  if (!f || typeof f !== 'object' || Array.isArray(f)) return out;
+  for (const [owner, list] of Object.entries(f)) {
+    if (!Array.isArray(list)) continue;
+    const paths = keepDeepest(list.map((p) => cleanPath(p)).filter(Boolean));
+    if (paths.length) out[str(owner, 32)] = paths.slice(0, FOLDER_LIMITS.folders);
+  }
+  return out;
+}
+/** Only the deepest folders need keeping: "A/B" already makes "A". */
+export function keepDeepest(paths) {
+  const all = [...new Set(paths)];
+  const above = new Set(all.flatMap((p) => ancestorsOf(p).slice(0, -1)));
+  return all.filter((p) => !above.has(p)).sort();
 }
 
 export const noteVisible = (n, viewer) =>

@@ -18,8 +18,9 @@ import { earnsTick, skillRow, canTick, develop } from './shared/coc.js';
 import { Library } from './library.js';
 import {
   RULESETS, freshCombat, newEntry, cleanEntry, sortEntries, rollInitiative, nextTurn, combatFor,
-  cleanNote, noteVisible, noteEditable,
+  cleanNote, noteVisible, noteEditable, cleanNoteFolders, keepDeepest,
 } from './campaign.js';
+import { cleanPath, isWithin, movePath, parentOf, nameOf, joinPath, ancestorsOf, FOLDER_LIMITS } from './shared/folders.js';
 import * as SB from './soundboard.js';
 import * as V from './shared/vision.js';
 import { Props, injectHelper, PROP_LIMITS } from './props.js';
@@ -220,6 +221,7 @@ export function startServer(opts = {}) {
       settings: { ruleset: null },
       combat: freshCombat(),
       notes: [],
+      noteFolders: {}, // folders made in the Notes tab, empty ones included: { [owner ('' = the GM)]: ['Chapter 1/Clues', …] }
       audio: SB.freshAudio(),
       propState: {},  // per prop collection: { state: { key: string }, version }
       page: freshPage(), // the campaign's own page: description, banner, next session, session write-ups
@@ -231,7 +233,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -250,6 +252,7 @@ export function startServer(opts = {}) {
     room.propShares ||= {};
     room.tables = Array.isArray(room.tables) ? room.tables : [];
     room.npcs = Array.isArray(room.npcs) ? room.npcs : [];
+    room.noteFolders = cleanNoteFolders(room.noteFolders);
     // 0.14 shared whole collections ('all' or [names]); now it's page by page. Rebuild from the "shown" cards in chat.
     for (const [coll, v] of Object.entries(room.propShares)) {
       if (v && typeof v === 'object' && !Array.isArray(v)) continue;
@@ -318,7 +321,7 @@ export function startServer(opts = {}) {
     return {
       ...sc,
       active: sc.id === room.activeScene,
-      tokens: viewer.isGM ? sc.tokens : sc.tokens.filter((t) => !t.hidden),
+      tokens: viewer.isGM ? sc.tokens : sc.tokens.filter((t) => !V.secretToken(t)),
       drawings: sc.drawings.filter((d) => canSeeDrawing(d, viewer)),
       // a secret door is just wall to players until it has been opened once
       walls: viewer.isGM ? sc.walls : sc.walls.map((w) => (w.secret && !w.found ? { id: w.id, a: w.a, b: w.b, kind: 'wall' } : w)),
@@ -349,7 +352,7 @@ export function startServer(opts = {}) {
     const radius = (sc.fog.radius || 0) * sc.map.gridSize;
     let changed = false;
     for (const t of sc.tokens) {
-      if (t.hidden || !V.isPlayerToken(t)) continue;
+      if (V.secretToken(t) || !V.isPlayerToken(t)) continue;
       const origin = V.tokenCenter(t, sc.map.gridSize);
       if (V.markExplored(g, { origin, poly: V.visibilityPolygon(origin, segs) }, radius)) changed = true;
     }
@@ -363,7 +366,7 @@ export function startServer(opts = {}) {
   const canSeeMsg = (m, viewer) =>
     m.visibility === 'all' || viewer.isGM || m.from === viewer.name || (m.to || []).includes(viewer.name);
   const canMoveToken = (t, viewer) =>
-    viewer.isGM || (!t.locked && (t.owners || []).some((o) => o === '*' || o === viewer.name));
+    viewer.isGM || (!t.locked && V.layerOf(t) === 'tokens' && (t.owners || []).some((o) => o === '*' || o === viewer.name));
 
   function sendScene(room) {
     // coalesce bursts (token drags) into ~30fps updates
@@ -442,7 +445,11 @@ export function startServer(opts = {}) {
     devices.changed(room, 'combat', combatView(combatFor(room.combat, { isGM: false })));
   }
   function sendNotes(room) {
-    for (const s of room.sockets) s.emit('notes', room.notes.filter((n) => noteVisible(n, s.data)));
+    for (const s of room.sockets) {
+      s.emit('notes', room.notes.filter((n) => noteVisible(n, s.data)));
+      // your own empty folders (players never see the GM's: a folder name can give a plot away)
+      s.emit('notes:folders', room.noteFolders[s.data.isGM ? '' : s.data.name] || []);
+    }
   }
   // Everyone gets the same audio state plus the server's clock, so they can work out where the music is.
   function sendAudio(room) {
@@ -585,7 +592,7 @@ export function startServer(opts = {}) {
         // secret rolls don't touch anything the players can see
         if (m.visibility === 'all') {
           for (const t of sc.tokens) {
-            if (t.hidden) continue;
+            if (V.secretToken(t) || t.layer === 'map') continue;
             const half = (t.size * g) / 2, cx = t.x + half, cy = t.y + half;
             if (cx < rect.x - half || cx > rect.x + rect.w + half || cy < rect.y - half || cy > rect.y + rect.h + half) continue;
             const [x, y] = U(cx, cy), r = (half * 0.92) / s;
@@ -677,6 +684,7 @@ export function startServer(opts = {}) {
     if ('framed' in t) out.framed = !!t.framed; // a token designer token: its own rim
     if ('hidden' in t) out.hidden = !!t.hidden;
     if ('locked' in t) out.locked = !!t.locked;
+    if ('layer' in t) out.layer = t.layer === 'map' || t.layer === 'gm' ? t.layer : undefined; // map layers: see shared/vision.js
     if ('owners' in t) out.owners = (Array.isArray(t.owners) ? t.owners : []).map((o) => cleanName(o)).filter(Boolean).slice(0, 20);
     if ('sheetId' in t) out.sheetId = typeof t.sheetId === 'string' ? t.sheetId.slice(0, 32) : null;
     if ('fallen' in t) { if (t.fallen == null || t.fallen === false) delete out.fallen; else out.fallen = num(t.fallen, 0); }
@@ -1360,13 +1368,14 @@ export function startServer(opts = {}) {
     if (!t.isGM) return res.status(403).json({ error: 'Only the GM can add PDFs' });
     next();
   }, pdfUpload.array('file', 20), (req, res) => {
+    const t = tokenInfo(req) || {};
     const added = [], rejected = [];
     for (const f of req.files || []) {
       // check it really is a PDF before keeping it
       let head = '';
       try { const fd = fs.openSync(f.path, 'r'); const b = Buffer.alloc(1024); fs.readSync(fd, b, 0, 1024, 0); fs.closeSync(fd); head = b.toString('latin1'); } catch {}
       if (!head.includes('%PDF-')) { fs.rm(f.path, { force: true }, () => {}); rejected.push(f.originalname); continue; }
-      added.push(library.add(f.path, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.size).id);
+      added.push(library.add(f.path, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.size, { room: t.room || '', by: t.name || '' }).id);
     }
     if (!added.length) return res.status(400).json({ error: rejected.length ? `Not a PDF: ${rejected.join(', ')}` : 'Choose a PDF file' });
     res.json({ ids: added, rejected });
@@ -1457,7 +1466,7 @@ export function startServer(opts = {}) {
     const name = str(n.name, NPC_LIMITS.name).trim();
     if (!name) throw new Error('Give the NPC a name');
     return {
-      id, name, system: str(n.system, 20) || 'generic', group: str(n.group, NPC_LIMITS.group).trim(),
+      id, name, system: str(n.system, 20) || 'generic', group: cleanPath(str(n.group, NPC_LIMITS.group * 2)).slice(0, NPC_LIMITS.group),
       about: str(n.about, NPC_LIMITS.about), image: okImage(n.image), data: cleanSheetData(n.data || {}), updated: Date.now(),
     };
   };
@@ -1517,7 +1526,7 @@ export function startServer(opts = {}) {
       for (const h of arr(snap.handouts)) {
         const image = okImage(h?.image);
         if (!image || room.handouts.length >= 1000) continue;
-        room.handouts.push({ id: uid(), name: str(h.name, 80) || 'Handout', group: str(h.group, 40), image, width: num(h.width, 0, 0, 20000), height: num(h.height, 0, 0, 20000), shown: false });
+        room.handouts.push({ id: uid(), name: str(h.name, 80) || 'Handout', group: cleanPath(str(h.group, 2000)), image, width: num(h.width, 0, 0, 20000), height: num(h.height, 0, 0, 20000), shown: false });
       }
       // the module's random tables and NPC library (since 0.42.0): new ids; a table whose name is taken is skipped
       room.tables ||= []; room.npcs ||= [];
@@ -2162,7 +2171,7 @@ export function startServer(opts = {}) {
       const t = cleanToken({
         x: p.x, y: p.y, size: num(p.size, 1, 0.25, 20), label: str(d.name || 'Unnamed', 40),
         color: playerSheet ? colorFor(sheet.owner) : '#8e44ad', image: okImage(d.tokenImage) || okImage(d.portrait) || null, framed: !!okImage(d.tokenImage),
-        owners: playerSheet ? [sheet.owner] : [], hidden: false, sheetId: sheet.id,
+        owners: playerSheet ? [sheet.owner] : [], hidden: false, sheetId: sheet.id, ...(me().isGM && p.layer === 'gm' && { layer: 'gm' }),
         bar: p.bar && typeof p.bar === 'object' ? p.bar : null,
       }, { id: uid() });
       sc.tokens.push(t);
@@ -2197,6 +2206,7 @@ export function startServer(opts = {}) {
         if (p.patch && p.patch.bar !== undefined) Object.assign(t, cleanToken({ bar: p.patch.bar }, t));
       } else {
         Object.assign(t, cleanToken(p.patch || {}, t));
+        if (!t.layer) delete t.layer; // back on the token layer
       }
       updateExplored(sc);
       sendScene(room); save(room); ok(ack);
@@ -2565,6 +2575,12 @@ export function startServer(opts = {}) {
     }));
 
     // ----- story notes -----
+    // a note leaving a folder doesn't make the folder vanish
+    const keepFolder = (owner, was, now) => {
+      if (!was || was === now) return;
+      const list = room.noteFolders[owner] || [];
+      if (list.length < FOLDER_LIMITS.folders) room.noteFolders[owner] = keepDeepest([...list, was]);
+    };
     socket.on('notes:create', guard((p, ack) => {
       const n = { id: uid(), owner: me().isGM ? '' : me().name, created: Date.now(), ...cleanNote({ title: 'Untitled', body: '', folder: '', share: 'none', ...p }) };
       if (room.notes.length >= 2000) throw new Error('Too many notes');
@@ -2588,7 +2604,9 @@ export function startServer(opts = {}) {
       const n = room.notes.find((x) => x.id === p.id);
       if (!n || !noteVisible(n, me())) throw new Error('No such note');
       if (!noteEditable(n, me())) throw new Error("You can't edit that note");
+      const wasIn = n.folder || '';
       Object.assign(n, cleanNote(p, n));
+      keepFolder(n.owner, wasIn, n.folder);
       n.updated = Date.now();
       sendNotes(room); save(room); ok(ack, { updated: n.updated });
     }));
@@ -2596,7 +2614,48 @@ export function startServer(opts = {}) {
       const n = room.notes.find((x) => x.id === p.id);
       if (!n || !noteEditable(n, me())) throw new Error("You can't delete that note");
       room.notes = room.notes.filter((x) => x !== n);
+      keepFolder(n.owner, n.folder || '', null);
       sendNotes(room); save(room); ok(ack);
+    }));
+    // ----- note folders: as deep as you like; your own folders only (the GM's are '') -----
+    const folderOwner = () => (me().isGM ? '' : me().name);
+    const ownNotes = () => room.notes.filter((n) => n.owner === folderOwner());
+    const folderPath = (v) => { const f = cleanPath(str(v, FOLDER_LIMITS.path * 2), { strict: true }); if (!f) throw new Error('Give the folder a name'); return f; };
+    const setFolders = (list) => {
+      const o = folderOwner();
+      const kept = keepDeepest(list.filter(Boolean));
+      if (kept.length > FOLDER_LIMITS.folders) throw new Error(`That's more than ${FOLDER_LIMITS.folders} folders`);
+      if (kept.length) room.noteFolders[o] = kept; else delete room.noteFolders[o];
+    };
+    socket.on('notes:folder:add', guard((p, ack) => {
+      const f = folderPath(p.path);
+      setFolders([...(room.noteFolders[folderOwner()] || []), f]);
+      sendNotes(room); save(room); ok(ack, { path: f });
+    }));
+    // rename or move a folder: every note and folder inside it goes with it
+    socket.on('notes:folder:move', guard((p, ack) => {
+      const from = folderPath(p.path);
+      const to = cleanPath(str(p.to, FOLDER_LIMITS.path * 2), { strict: true });
+      if (!to) throw new Error('Give the folder a name');
+      if (isWithin(to, from)) throw new Error("A folder can't go inside itself");
+      const known = new Set([...(room.noteFolders[folderOwner()] || []).flatMap(ancestorsOf), ...ownNotes().flatMap((n) => ancestorsOf(n.folder || ''))]);
+      if (!known.has(from)) throw new Error('No such folder');
+      if (known.has(to)) throw new Error(`There's already a folder called “${nameOf(to)}” there`);
+      const moved = (x) => { const m = movePath(x, from, to); if (m.length > FOLDER_LIMITS.path) throw new Error('That folder path would be too long'); return m; };
+      const notesNow = ownNotes().filter((n) => isWithin(n.folder || '', from)).map((n) => [n, moved(n.folder)]);
+      setFolders([...(room.noteFolders[folderOwner()] || []).map(moved), to]);
+      for (const [n, f] of notesNow) { n.folder = f; n.updated = Date.now(); }
+      sendNotes(room); save(room); ok(ack, { path: to });
+    }));
+    // delete a folder: what was in it moves up a level (notes are never deleted with their folder)
+    socket.on('notes:folder:delete', guard((p, ack) => {
+      const f = folderPath(p.path);
+      const up = parentOf(f);
+      const strip = (x) => (isWithin(x, f) ? joinPath(up, x.slice(f.length + 1)) : x);
+      let moved = 0;
+      for (const n of ownNotes()) if (isWithin(n.folder || '', f)) { n.folder = strip(n.folder); n.updated = Date.now(); moved++; }
+      setFolders([...(room.noteFolders[folderOwner()] || []).map(strip), ...(up ? [up] : [])]);
+      sendNotes(room); save(room); ok(ack, { moved });
     }));
     // GM: share a note with everyone and say so in chat
     socket.on('notes:reveal', gmOnly((p, ack) => {
@@ -2928,7 +2987,7 @@ export function startServer(opts = {}) {
       for (const it of list) {
         const image = okImage(it.image);
         if (!image) continue;
-        const h = { id: uid(), name: str(it.name, 80) || 'Handout', group: str(it.group, 40), image, width: num(it.width, 0, 0, 20000), height: num(it.height, 0, 0, 20000), shown: false };
+        const h = { id: uid(), name: str(it.name, 80) || 'Handout', group: cleanPath(str(it.group, 2000)), image, width: num(it.width, 0, 0, 20000), height: num(it.height, 0, 0, 20000), shown: false };
         room.handouts.push(h); added.push(h.id);
       }
       sendHandouts(); save(room); ok(ack, { added: added.length });
@@ -2937,8 +2996,18 @@ export function startServer(opts = {}) {
       const h = (room.handouts || []).find((x) => x.id === p.id);
       if (!h) throw new Error('No such handout');
       if ('name' in p) h.name = str(p.name, 80) || h.name;
-      if ('group' in p) h.group = str(p.group, 40);
+      if ('group' in p) h.group = cleanPath(str(p.group, 2000));
       sendHandouts(); save(room); ok(ack);
+    }));
+    // rename or move a handout folder (and every folder inside it)
+    socket.on('handouts:move', gmOnly((p, ack) => {
+      const from = cleanPath(str(p.from, 2000));
+      const to = cleanPath(str(p.to, 2000), { strict: true });
+      if (!from) throw new Error('No such folder');
+      if (to && isWithin(to, from)) throw new Error("A folder can't go inside itself");
+      let n = 0;
+      for (const h of room.handouts || []) if (isWithin(h.group || '', from)) { h.group = movePath(h.group, from, to); n++; }
+      sendHandouts(); save(room); ok(ack, { moved: n });
     }));
     socket.on('handouts:delete', gmOnly((p, ack) => {
       const ids = new Set([].concat(p.id || [], p.ids || []));

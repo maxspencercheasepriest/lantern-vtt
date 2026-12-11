@@ -445,7 +445,7 @@ In the **Library** tab, choose **Notes**, then *+ New note*. Notes use simple fo
 | `[[monster:Goblin]]`, `[[spell:Fireball]]`, `[[condition:Prone]]`, `[[item:Bag of Holding]]` | links into the D&D rules |
 | `[[ref:Pushing]]` | a link to the campaign ruleset's quick reference |
 
-Use *Folder* to group notes, such as *Act 1* or *NPCs*.
+**Folders, as deep as you like.** *+ Folder* makes one; each folder's bar has ＋ (a note in it), 📁 (a folder inside it), ✎ (rename) and ✕ (delete: what's inside moves up a level, nothing is deleted). Drag notes and folders onto a folder to move them, or onto the heading to put them back at the top. In a note's editor, *Folder* takes a path with `/` between folders (*Chapter 1/Arkham/Clues*). Empty folders stay until you delete them. Players have their own folders under **My notes**, and never see the GM's folder names. Handouts, random tables and NPCs take paths with `/` too, so their folders nest the same way; handouts have 📁 to move one, and can be dragged onto folders.
 
 **GM notes** are private until you choose otherwise. *Share…* picks players. *Reveal to players* shares a note with everyone and posts it in chat.
 
@@ -495,7 +495,7 @@ The upload limit is 1 GB per file. Change it with the `LIBRARY_MAX_MB` setting.
 
 Press **Prep** next to a scenario or campaign PDF in **Library → PDFs** (GM only). Lantern reads the book and offers:
 
-- **Notes**: the book split into one note per part, chapter or section; you choose how fine. It uses the PDF's bookmarks if it has them, or its headings (bigger or bold text) if not. Tick the sections you want and click any of them to preview its note. Smaller sections fold into the note above them. Each note links back to its page, read-aloud text becomes a quote, and mentions of a handout ("Handout 3", "Carlyle Papers America #3") link to the handout's page. A **contents note** links everything: sections, handouts, maps and read-aloud passages. A big campaign book gets **a folder for each chapter** (*Masks of Nyarlathotep: America*, *…: England*), and a section every chapter repeats is named after its chapter (*Cult in Residence (America)*). The cover, copyright page, contents and index aren't ticked to begin with. Notes stay GM-only until you share them.
+- **Notes**: the book split into one note per part, chapter or section; you choose how fine. It uses the PDF's bookmarks if it has them, or its headings (bigger or bold text) if not. Tick the sections you want and click any of them to preview its note. Smaller sections fold into the note above them. Each note links back to its page, read-aloud text becomes a quote, and mentions of a handout ("Handout 3", "Carlyle Papers America #3") link to the handout's page. A **contents note** links everything: sections, handouts, maps and read-aloud passages. A big campaign book gets **a folder with a folder inside for each chapter** (*Masks of Nyarlathotep › America*, *› England*), and a section every chapter repeats is named after its chapter (*Cult in Residence (America)*). The cover, copyright page, contents and index aren't ticked to begin with. Notes stay GM-only until you share them.
 - **Read-aloud**: italic passages and paragraphs that start "Read aloud…", each with *Post to chat*.
 - **Handouts**: headings like "Handout 1" or "Player Handout"; captions beside a picture that end in a number, like "Carlyle Papers America #3" or "Clue #2"; and pictures on "Papers & Clues" pages. **Show to players** pops one up on everyone's screen. **Add all to Handouts** keeps every one in *Library → Handouts*, sorted by chapter, ready to show when the players find it.
 - **Maps**: big pictures with a map caption ("Map of the Ruins", "Above: Map of Cairo") or on pages about a map or floor plan, and full-page pictures marked "maybe". **Make scene** turns one into a new scene, ready for its grid and walls.
@@ -692,6 +692,15 @@ GM only:
 - Double-click your token to open its sheet.
 - Make your own sheets in the **Sheets** tab. Tick *Visible to everyone* to share one.
 
+### Map layers (GM)
+
+The toolbar's **Layer** buttons work like Roll20's. You can only pick up things on the layer you're on:
+
+- **Map**: scenery under everything, such as furniture, trees and map pieces. Players see it but can't move it. Drop pictures onto the map while on this layer and they keep their shape, sized from the picture. Their corners snap to the grid.
+- **Tokens**: characters and monsters, as before. Dropping pictures here still makes new scenes.
+- **GM**: only you see it. Hide the ambush, traps and notes here (drawings made on this layer are GM-only too), then move a token to the token layer when it's time (the token's window has *Layer*). It shows faintly while you're on another layer.
+- **Walls**: the Walls tool, for line of sight.
+
 ### Map controls
 
 | | |
@@ -701,6 +710,7 @@ GM only:
 | Shift while dropping a token | Don't snap to the grid |
 | V / M / P / D | Move, Measure, Ping, Draw |
 | W, R, H (GM) | Walls, Reveal, Cover |
+| 1 / 2 / 3 / 4 (GM) | Map, Tokens, GM and Walls layers |
 | Click a door marker | Open or close it |
 | Alt + click | Ping |
 

@@ -11,6 +11,8 @@ import { parseRows, rowsToText, tableDie, rollTable, finder } from '../../shared
 import { mergeSheet, monsterSheet, rollHitDice } from '../../shared/npcsheet.js';
 import { GM_SYSTEMS, builtinTables, builtinNpcs, campaignPack, sheetSystemOf } from '../../shared/gmlib/index.js';
 import { SETTINGS } from '../../shared/settings.js';
+import { buildTree, treeHtml } from './foldertree.js';
+import { ancestorsOf } from '../../shared/folders.js';
 
 let socket;
 let own = { tables: [], npcs: [] };
@@ -52,11 +54,21 @@ function groupsHtml(kind, sections) {
     const isOpen = query[kind] || opened[kind].has(s.key) || s.open;
     return `<details class="ho-group gp-group" data-group="${esc(s.key)}" ${isOpen ? 'open' : ''}>
       <summary><b>${esc(s.title)}</b> <span class="muted small">${s.items.length}</span></summary>
-      <ul class="gp-list">${s.items.join('')}</ul></details>`;
+      ${s.html ? `<div class="gp-tree">${s.html}</div>` : `<ul class="gp-list">${s.items.join('')}</ul>`}</details>`;
   }).join('');
 }
+/** Your own tables or NPCs in their folders (a group may be a path: "Encounters/Town/Night"). */
+const ownTree = (kind, list, row) => treeHtml(buildTree(list, (x) => x.group), {
+  key: kind, eager: true, ulClass: 'gp-list', item: row, isOpen: (k) => !!query[kind] || opened[kind].has(k),
+});
+/** Folders already used, for the editor's suggestions. */
+const groupChoices = (list) => [...new Set(list.flatMap((x) => ancestorsOf(x.group || '')))].sort();
 function trackOpen(el, kind) {
-  el.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => { d.open ? opened[kind].add(d.dataset.group) : opened[kind].delete(d.dataset.group); }));
+  el.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', (e) => {
+    if (e.target !== d) return;
+    const k = d.dataset.group || d.dataset.key;
+    d.open ? opened[kind].add(k) : opened[kind].delete(k);
+  }));
 }
 const byGroup = (list) => {
   const m = new Map();
@@ -91,7 +103,7 @@ function renderTables() {
       <button class="btn gp-roll" data-act="roll" title="Roll on it">🎲 Roll</button></li>`;
   const mine = own.tables.filter(matchT);
   const built = byGroup(tablesFor(sys).filter(matchT));
-  const sections = [{ key: '_own', title: 'Your tables', items: mine.map(row), open: true }];
+  const sections = [{ key: '_own', title: 'Your tables', items: mine.map(row), html: ownTree('tables', mine, row), open: true }];
   for (const [g, list] of built) sections.push({ key: `${sys}:${g}`, title: g, items: list.map(row) });
   el.innerHTML = groupsHtml('tables', sections)
     + (own.tables.length ? '' : '<p class="muted small gp-hint">Make your own with <b>+ New table</b>, or open a built-in one and press <b>Copy and edit</b>.</p>');
@@ -115,7 +127,7 @@ function openTable(t) {
   const mine = own.tables.some((x) => x.id === t.id);
   w.body.innerHTML = `
     <div class="gp-head">
-      <span class="muted small">${esc(t.group || 'No group')} · roll ${esc(tableDie(t))}${mine ? '' : ' · built in'}</span>
+      <span class="muted small">${esc(t.group ? t.group.split('/').join(' › ') : 'No folder')} · roll ${esc(tableDie(t))}${mine ? '' : ' · built in'}</span>
       <span class="gp-actions">
         <button class="btn" data-act="roll">🎲 Roll</button>
         <button class="btn ghost" data-act="try" title="Roll here without posting to chat">Try</button>
@@ -151,10 +163,10 @@ function editTable(t) {
     <div class="gp-form">
       <label>Name <input class="te-name" maxlength="60" value="${esc(t?.name || '')}" placeholder="e.g. Sewer encounters"></label>
       <div class="gp-two">
-        <label>Group <input class="te-group" maxlength="40" value="${esc(t?.group || '')}" placeholder="e.g. Encounters" list="te-groups"></label>
+        <label>Folder <input class="te-group" maxlength="300" value="${esc(t?.group || '')}" placeholder="e.g. Encounters/Town" title="Folders inside folders: put / between them" list="te-groups"></label>
         <label>Dice <input class="te-die" maxlength="30" value="${esc(t?.die || '')}" placeholder="auto"></label>
       </div>
-      <datalist id="te-groups">${[...new Set(own.tables.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+      <datalist id="te-groups">${groupChoices(own.tables).map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
       <label>Results, one per line
         <textarea class="te-rows" rows="14" placeholder="1-3  A pack of {1d4+1} wolves&#10;4    A lost merchant&#10;5-6  Nothing, but it's very quiet&#10;&#10;…or just one result per line, all equally likely">${esc(t ? rowsToText(t.rows) : '')}</textarea></label>
       <p class="muted small">Start a line with a number or range (<code>1-3</code>) to weight it; otherwise each line gets one slot.
@@ -227,7 +239,7 @@ async function renderNpcs() {
       <button class="btn gp-roll" data-act="add" title="Add a sheet for this NPC to the game (only you see it)">+ Add</button></li>`;
   const mine = own.npcs.filter((n) => (n.system || 'generic') === sheetSystemOf(sys)).map(npcView).filter(matchN);
   const built = builtinNpcs(sys).map(npcView).filter((n) => n.data).filter(matchN);
-  const sections = [{ key: '_own', title: 'Your NPCs', items: mine.map(row), open: true }];
+  const sections = [{ key: '_own', title: 'Your NPCs', items: mine.map(row), html: ownTree('npcs', mine, row), open: true }];
   for (const [g, list] of byGroup(built)) sections.push({ key: `${sys}:${g}`, title: g, items: list.map(row) });
   if (sys === 'dnd5e' && query.npcs) {
     const listed = new Set(built.map((n) => n.srd));
@@ -290,7 +302,7 @@ function openNpc(n) {
   w.body.innerHTML = `
     <div class="gp-npc-top">
       ${n.image ? `<img class="gp-portrait" src="${esc(serverUrl(n.image))}" alt="">` : ''}
-      <div><div class="muted small">${esc(sysName(n.system))} · ${esc(n.group || 'No group')}${n.mine ? '' : ' · built in'}</div>
+      <div><div class="muted small">${esc(sysName(n.system))} · ${esc(n.group ? n.group.split('/').join(' › ') : 'No folder')}${n.mine ? '' : ' · built in'}</div>
         <p>${esc(n.about || '')}</p></div>
     </div>
     ${factsHtml(n)}
@@ -325,9 +337,9 @@ function editNpc(n) {
       <label>Name <input class="ne-name" maxlength="60" value="${esc(n?.name || '')}" placeholder="e.g. Old Mother Hesk"></label>
       <div class="gp-two">
         <label>Game <select class="ne-sys">${SHEET_PACKS.map((k) => `<option value="${k}" ${k === sys0 ? 'selected' : ''}>${esc(sysName(k))}</option>`).join('')}</select></label>
-        <label>Group <input class="ne-group" maxlength="40" value="${esc(n?.group && n?.mine !== false ? n.group : (n?.group || ''))}" placeholder="e.g. Villagers" list="ne-groups"></label>
+        <label>Folder <input class="ne-group" maxlength="300" title="Folders inside folders: put / between them" value="${esc(n?.group && n?.mine !== false ? n.group : (n?.group || ''))}" placeholder="e.g. Villagers/Inn" list="ne-groups"></label>
       </div>
-      <datalist id="ne-groups">${[...new Set(own.npcs.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+      <datalist id="ne-groups">${groupChoices(own.npcs).map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
       <label>Description <textarea class="ne-about" rows="4" maxlength="4000" placeholder="Who they are, what they want, how they talk">${esc(n?.about || '')}</textarea></label>
       <div class="gp-pic">
         <span class="gp-pic-img">${image ? `<img src="${esc(serverUrl(image))}" alt="">` : '<span class="muted small">No picture</span>'}</span>

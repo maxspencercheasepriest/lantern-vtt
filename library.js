@@ -139,10 +139,13 @@ export class Library {
   }
 
   /** Adopt an uploaded file (already on disk at tmpPath). */
-  add(tmpPath, originalName, size) {
+  add(tmpPath, originalName, size, { room = '', by = '' } = {}) {
     const id = crypto.randomBytes(8).toString('hex');
     const title = String(originalName || 'Untitled').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 120) || 'Untitled';
     const doc = { id, title, size, pages: null, textPages: null, status: 'queued', progress: 0, uploadedAt: Date.now(), share: {} };
+    // which game it was added in, and by whom (Lantern Plus counts each account's disk space from this)
+    if (room) doc.room = String(room).slice(0, 64);
+    if (by) doc.by = String(by).slice(0, 32);
     fs.renameSync(tmpPath, this.pdfPath(doc));
     this.docs.push(doc);
     this.save();

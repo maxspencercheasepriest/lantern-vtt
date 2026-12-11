@@ -1415,3 +1415,68 @@ test('device API: keys, the live stream, state, commands and webhooks', async ()
     await pump;
   } finally { ac.abort(); gm.close(); pl.close(); hookSrv.close(); }
 });
+
+test('note folders: make, nest, move, rename, delete; GM layer tokens stay with the GM', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'folders', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'folders', name: 'Portia' });
+    const folders = (s) => new Promise((r) => s.once('notes:folders', r));
+    // empty folders, nested as deep as you like
+    let f = folders(gm);
+    assert.ok((await emit(gm, 'notes:folder:add', { path: 'Chapter 1/Arkham/Clues/Hidden/Deeper' })).ok);
+    assert.deepEqual(await f, ['Chapter 1/Arkham/Clues/Hidden/Deeper']);
+    assert.equal((await emit(gm, 'notes:folder:add', { path: '  ' })).error, 'Give the folder a name');
+    // players don't see the GM's folders, and have their own
+    f = folders(pl);
+    await emit(pl, 'notes:folder:add', { path: 'Suspects' });
+    assert.deepEqual(await f, ['Suspects']);
+    // a note in a folder; moving the folder takes the note with it
+    const n = await emit(gm, 'notes:create', { title: 'The letter', folder: 'Chapter 1/Arkham' });
+    assert.ok((await emit(gm, 'notes:folder:move', { path: 'Chapter 1/Arkham', to: 'Chapter 2/Arkham' })).ok);
+    const notesNow = next(gm, 'notes');
+    f = folders(gm);
+    await emit(gm, 'notes:update', { id: n.id, title: 'The letter' });
+    assert.equal((await notesNow).find((x) => x.id === n.id).folder, 'Chapter 2/Arkham');
+    assert.deepEqual(await f, ['Chapter 2/Arkham/Clues/Hidden/Deeper']);
+    assert.equal((await emit(gm, 'notes:folder:move', { path: 'Chapter 2', to: 'Chapter 2/Inside' })).error, "A folder can't go inside itself");
+    // taking a note out of a folder leaves the folder there
+    f = folders(gm);
+    await emit(gm, 'notes:folder:add', { path: 'Loose' });
+    await f;
+    const m = await emit(gm, 'notes:create', { title: 'Lonely', folder: 'Solo' });
+    f = folders(gm);
+    await emit(gm, 'notes:update', { id: m.id, folder: '' });
+    assert.ok((await f).includes('Solo'));
+    // deleting a folder moves what's in it up a level
+    const del = await emit(gm, 'notes:folder:delete', { path: 'Chapter 2' });
+    assert.equal(del.moved, 1);
+    const after = next(gm, 'notes');
+    f = folders(gm);
+    await emit(gm, 'notes:update', { id: n.id, body: 'x' });
+    assert.equal((await after).find((x) => x.id === n.id).folder, 'Arkham');
+    assert.ok((await f).includes('Arkham/Clues/Hidden/Deeper'));
+
+    // handouts: folders inside folders, and moving a folder
+    await emit(gm, 'handouts:add', { items: [{ name: 'Map', group: 'Act 1 / Maps', image: '/uploads/0123456789abcdef0123.png' }] });
+    const ho = next(gm, 'handouts');
+    assert.ok((await emit(gm, 'handouts:move', { from: 'Act 1', to: 'Book/Act One' })).ok);
+    assert.equal((await ho)[0].group, 'Book/Act One/Maps');
+
+    // map layers: a GM-layer token never reaches the players, a map-layer one can't be moved by them
+    const sec = await emit(gm, 'token:add', { x: 0, y: 0, label: 'Lurker', layer: 'gm', owners: ['Portia'] });
+    const scen = await emit(gm, 'token:add', { x: 70, y: 0, label: 'Table', layer: 'map', owners: ['Portia'] });
+    await new Promise((r) => setTimeout(r, 120));
+    const seen = next(pl, 'scene');
+    await emit(gm, 'token:update', { id: scen.id, patch: { label: 'Big table' } });
+    const sc = await seen;
+    assert.ok(!sc.tokens.some((t) => t.id === sec.id));
+    assert.equal(sc.tokens.find((t) => t.id === scen.id).layer, 'map');
+    assert.equal((await emit(pl, 'token:move', { id: scen.id, x: 5, y: 5 })).error, "That's not your token");
+    // back to the token layer: now the players see it
+    const seen2 = next(pl, 'scene');
+    await emit(gm, 'token:update', { id: sec.id, patch: { layer: 'tokens' } });
+    const t2 = (await seen2).tokens.find((t) => t.id === sec.id);
+    assert.ok(t2 && !('layer' in t2));
+  } finally { gm.close(); pl.close(); }
+});

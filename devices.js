@@ -53,7 +53,7 @@ export function combatView(c) {
 
 /** The party: tokens with an owner on the scene the players are on, with their health bars. */
 export function partyView(scene) {
-  return (scene?.tokens || []).filter((t) => !t.hidden && (t.owners || []).length).map((t) => ({
+  return (scene?.tokens || []).filter((t) => !t.hidden && t.layer !== 'gm' && t.layer !== 'map' && (t.owners || []).length).map((t) => ({
     name: t.label || 'Unnamed', owners: t.owners.filter((o) => o !== '*'), hp: t.bar ? { cur: t.bar.cur, max: t.bar.max } : null, color: t.color || null,
   }));
 }

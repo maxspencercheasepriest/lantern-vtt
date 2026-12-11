@@ -1,3 +1,4 @@
+import { cleanPath } from './folders.js';
 // Tidy the names of a batch of pictures (from a zip of handouts or maps) into something readable.
 //   "Call of Cthulhu - The Masks of Nyarlathotep Companion - Bloody Botany (Shanghai) - Handout #2.jpg"
 //     → { name: 'Bloody Botany - Handout #2', group: 'Shanghai' }
@@ -29,9 +30,9 @@ export function tidyNames(paths) {
     let group = '';
     const bracket = /\s*\(([^()]{2,40})\)\s*/.exec(s);
     if (bracket) { group = bracket[1].trim(); s = (s.slice(0, bracket.index) + ' ' + s.slice(bracket.index + bracket[0].length)).trim(); }
-    if (!group) group = dirs[i].slice(top).join(' / ');
+    if (!group) group = dirs[i].slice(top).join('/');
     s = s.replace(/\s+-\s+-\s+/g, ' - ').replace(/^\s*-\s*|\s*-\s*$/g, '').replace(/\s+/g, ' ').trim();
-    return { name: (s || stems[i]).slice(0, 80), group: group.slice(0, 40) };
+    return { name: (s || stems[i]).slice(0, 80), group: cleanPath(group) };
   });
 }
 

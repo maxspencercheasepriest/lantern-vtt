@@ -1,3 +1,4 @@
+import { cleanPath } from './folders.js';
 // Random tables for the GM: the format, a plain-text editor format, and rolling (shared by server, browser and tests).
 //
 // A table: { id, name, group, system, die, rows: [{ min, max, text }] }
@@ -11,7 +12,7 @@
 //   A plain line with no number    every line gets one slot, in order
 import { rollExpression, parse } from './dice.js';
 
-export const TABLE_LIMITS = { rows: 200, text: 500, name: 60, group: 40, tables: 300, depth: 4 };
+export const TABLE_LIMITS = { rows: 200, text: 500, name: 60, group: 300, tables: 300, depth: 4 };
 
 const s = (v, n) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, n);
 const RANGE = /^\s*(\d{1,4})(?:\s*[-–]\s*(\d{1,4}))?\s*(?:[.:|)\t]\s*|\s+)(.+)$/;
@@ -70,7 +71,7 @@ export function cleanTable(t, { id } = {}) {
   if (die) {
     try { parse(die); } catch { throw new Error(`"${t.die}" isn't a dice roll. Try d20 or 2d6, or leave it blank.`); }
   }
-  return { id: s(id ?? t.id, 80), name, group: s(t.group, TABLE_LIMITS.group), system: s(t.system, 20) || 'any', die, rows };
+  return { id: s(id ?? t.id, 80), name, group: cleanPath(s(t.group, TABLE_LIMITS.group * 2)).slice(0, TABLE_LIMITS.group), system: s(t.system, 20) || 'any', die, rows };
 }
 
 /** The row for a rolled number: exact match, else the nearest row below (then above), so gaps never fail. */

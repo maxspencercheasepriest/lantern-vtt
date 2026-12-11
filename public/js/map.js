@@ -1,5 +1,5 @@
 import { serverUrl } from './net.js';
-import { store, $, $$, call, toast } from './util.js';
+import { store, $, $$, call, toast, uploadImage, imageSize } from './util.js';
 import * as V from '/shared/vision.js';
 import { initDraw, drawDown, drawMove, drawUp, renderDrawings, cancelDraw } from './draw.js';
 import { initSight, computeViews, renderSightFog, renderWalls, tokenShown, seeingAsPlayer, sightOn, doorAt, toggleDoor, wallDown, wallMove, wallUp, wallHover, endChain, chaining } from './sight.js';
@@ -22,6 +22,27 @@ let dpr = 1;
 const view = { x: 40, y: 60, zoom: 0.6 }; // screen = world * zoom + (x, y)
 let tool = 'select';
 let selectedId = null;
+// The GM's map layers (Roll20-style): 'map' = scenery under everything, 'tokens' = the usual, 'gm' = only the GM
+// sees it; Walls (the fourth) is the Walls tool. You can only pick up things on the layer you're working on.
+let layer = (() => { try { const l = localStorage.getItem('lantern.layer'); return V.LAYERS.includes(l) ? l : 'tokens'; } catch { return 'tokens'; } })();
+store.layer = layer;
+export const getLayer = () => (store.isGM ? layer : 'tokens');
+export function setLayer(l) {
+  if (l === 'walls') { setTool('walls'); return; }
+  if (!V.LAYERS.includes(l)) return;
+  layer = l; store.layer = l;
+  try { localStorage.setItem('lantern.layer', l); } catch {}
+  if (tool === 'walls') setTool('select');
+  const t = tokens().find((x) => x.id === selectedId);
+  if (t && V.layerOf(t) !== l) selectedId = null;
+  showLayer();
+  requestDraw();
+}
+function showLayer() {
+  const on = tool === 'walls' ? 'walls' : layer;
+  $$('#layer-bar [data-layer]').forEach((b) => b.classList.toggle('active', b.dataset.layer === on));
+  document.body.dataset.layer = store.isGM ? on : '';
+}
 let action = null; // current pointer action
 let measure = null; // { a: {x,y}, b: {x,y}, until }
 const pings = [];
@@ -131,9 +152,20 @@ export function initMap(s, opts) {
   // drop a character sheet from the Sheets tab onto the map: a token linked to it
   canvas.addEventListener('dragover', (e) => {
     if (e.dataTransfer?.types?.includes('application/x-lantern-sheet')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+    else if (store.isGM && getLayer() !== 'tokens' && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; }
   });
   canvas.addEventListener('drop', (e) => {
     const id = e.dataTransfer?.getData('application/x-lantern-sheet');
+    if (!id && store.isGM && getLayer() !== 'tokens' && e.dataTransfer?.files?.length) {
+      // pictures dropped on the map while on the Map or GM layer: scenery / GM-only tokens there
+      // (on the token layer they still make new scenes, scenes.js)
+      const files = [...e.dataTransfer.files].filter((f) => /^image\//.test(f.type));
+      if (!files.length) return;
+      e.preventDefault(); e.stopPropagation();
+      const { sx, sy } = local(e);
+      dropPictures(files, toWorld(sx, sy));
+      return;
+    }
     if (!id) return;
     e.preventDefault();
     e.stopPropagation();
@@ -142,6 +174,8 @@ export function initMap(s, opts) {
   });
 
   $$('#toolbar [data-tool]').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+  $$('#layer-bar [data-layer]').forEach((b) => (b.onclick = () => setLayer(b.dataset.layer)));
+  showLayer();
   const mapApi = { zoom: () => view.zoom, requestDraw, toScreen: (x, y) => ({ x: x * view.zoom + view.x, y: y * view.zoom + view.y }) };
   window.__lantern_view = () => ({ ...view }); // read-only, for automated tests
   initDraw(s, mapApi);
@@ -161,6 +195,8 @@ export function initMap(s, opts) {
       if ((k === 'r' || k === 'h' || k === 'w') && !store.isGM) return;
       setTool(keys[k]);
     }
+    // the GM's layers: 1 Map, 2 Tokens, 3 GM, 4 Walls
+    if (store.isGM && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[1-4]$/.test(e.code)) setLayer(['map', 'tokens', 'gm', 'walls'][Number(e.code.slice(5)) - 1]);
     if ((e.key === 'Delete' || e.key === 'Backspace') && store.isGM && selectedId) {
       const t = tokens().find((x) => x.id === selectedId);
       if (t && confirm(`Delete token "${t.label || 'unnamed'}"?`)) call(socket, 'token:remove', { id: t.id }).catch((er) => toast(er.message, true));
@@ -174,12 +210,30 @@ export function initMap(s, opts) {
     const key = m ? `${m.image}|${m.width}x${m.height}` : '';
     if (m && (!fitted || key !== lastMapKey)) { fitted = true; fit(); } // new map: frame it
     lastMapKey = key;
+    showLayer();
     requestDraw();
   });
   store.on('ping', (p) => { pings.push({ ...p, t0: performance.now() }); requestDraw(); });
 }
 
 export const getSelectedTokenId = () => selectedId;
+
+async function dropPictures(files, at) {
+  const g = map().gridSize;
+  let dx = 0;
+  for (const f of files.slice(0, 20)) {
+    try {
+      const image = await uploadImage(f);
+      const l = getLayer();
+      let size = 1;
+      if (l === 'map') { const sz = await imageSize(image).catch(() => null); if (sz?.width) size = Math.max(0.25, Math.min(20, Math.round((sz.width / g) * 4) / 4)); }
+      const t = { size };
+      const pos = l === 'map' ? { x: at.x + dx, y: at.y } : snapToken(t, at.x + dx - (size * g) / 2, at.y - (size * g) / 2);
+      await call(socket, 'token:add', { ...pos, size, image, label: l === 'map' ? '' : f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 40), color: '#5b616b', owners: [], layer: l });
+      dx += size * g + g * 0.25;
+    } catch (er) { toast(er.message, true); }
+  }
+}
 
 /** Put a token for a character sheet on the map, centred on `at` (or the middle of the view). */
 export async function placeSheet(sheetId, at) {
@@ -190,13 +244,14 @@ export async function placeSheet(sheetId, at) {
   const t = { size: 1 };
   const pos = snapToken(t, c.x - g / 2, c.y - g / 2);
   try {
-    await call(socket, 'token:from-sheet', { sheetId, x: pos.x, y: pos.y, size: 1, bar: sheetBar(sheetId) });
+    await call(socket, 'token:from-sheet', { sheetId, x: pos.x, y: pos.y, size: 1, bar: sheetBar(sheetId), layer: getLayer() });
   } catch (e) { toast(e.message, true); }
 }
 
 export function setTool(t) {
   if (tool === 'walls' && t !== 'walls') endChain();
   tool = t;
+  showLayer();
   $$('#toolbar [data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
   $('#draw-opts').hidden = t !== 'draw';
   $('#wall-opts').hidden = t !== 'walls';
@@ -247,16 +302,36 @@ function local(e) {
   return { sx: e.clientX - r.left, sy: e.clientY - r.top };
 }
 
+/** Scenery on the Map layer keeps its picture's shape; everything else is a round token. */
+function tokenBox(t, g) {
+  const w = t.size * g;
+  if (V.layerOf(t) !== 'map') return { x: t.x, y: t.y, w, h: w };
+  const i = img(t.image);
+  return { x: t.x, y: t.y, w, h: i ? (w * i.naturalHeight) / i.naturalWidth : w };
+}
+/** The token under a point, on the layer you're working on (players: the token layer). */
 function tokenAt(wx, wy) {
   const g = map().gridSize;
   const list = tokens();
+  const on = getLayer();
   for (let i = list.length - 1; i >= 0; i--) {
     const t = list[i];
+    if (V.layerOf(t) !== on) continue;
+    if (on === 'map') {
+      const b = tokenBox(t, g);
+      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) return t;
+      continue;
+    }
     const s = t.size * g;
     const cx = t.x + s / 2, cy = t.y + s / 2;
     if ((wx - cx) ** 2 + (wy - cy) ** 2 <= (s / 2) ** 2) return t;
   }
   return null;
+}
+/** Map-layer scenery snaps its corner to the grid. */
+function snapCorner(x, y) {
+  const m = map(), g = m.gridSize;
+  return { x: Math.round((x - m.offsetX) / g) * g + m.offsetX, y: Math.round((y - m.offsetY) / g) * g + m.offsetY };
 }
 
 function snapCenter(p) {
@@ -468,7 +543,7 @@ function up(e) {
     const t = tokens().find((x) => x.id === a.id);
     let { x, y } = a;
     if (!e.shiftKey && t) {
-      const snapped = snapToken(t, x, y);
+      const snapped = V.layerOf(t) === 'map' ? snapCorner(x, y) : snapToken(t, x, y);
       // don't let snapping nudge a token through a wall
       const half = (t.size * map().gridSize) / 2;
       if (store.isGM || !sightOn() || !V.crossesWall([a.x + half, a.y + half], [snapped.x + half, snapped.y + half], store.scene)) ({ x, y } = snapped);
@@ -567,6 +642,26 @@ function draw() {
     ctx.restore();
   }
 
+  // the Map layer: scenery pictures, under the drawings and tokens
+  const g0 = m.gridSize;
+  for (const t of tokens()) {
+    if (V.layerOf(t) !== 'map' || diceHidden.has(t.id)) continue;
+    const pos = action?.type === 'drag' && action.id === t.id ? action : t;
+    const b = tokenBox({ ...t, x: pos.x, y: pos.y }, g0);
+    const ti = img(t.image);
+    ctx.save();
+    if (store.isGM && layer !== 'map' && tool !== 'walls') ctx.globalAlpha = 0.95;
+    if (ti) ctx.drawImage(ti, b.x, b.y, b.w, b.h);
+    else { ctx.fillStyle = `${t.color || '#5b616b'}cc`; ctx.fillRect(b.x, b.y, b.w, b.h); }
+    if (store.isGM && layer === 'map') {
+      ctx.lineWidth = Math.max(1.5 / z, 1);
+      ctx.strokeStyle = t.id === selectedId ? '#f3c26b' : '#ffffff55';
+      ctx.setLineDash(t.id === selectedId ? [] : [6 / z, 4 / z]);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+    }
+    ctx.restore();
+  }
+
   // drawings sit on the map, under the tokens
   renderDrawings(ctx, z);
 
@@ -578,14 +673,19 @@ function draw() {
   const g = m.gridSize;
   const c = store.combat;
   const turnToken = c?.active && c.turn >= 0 ? c.entries[c.turn]?.tokenId : null;
-  for (const t of tokens()) {
+  // the token layer, then the GM layer on top (faint while the GM works on another layer)
+  const onTop = [...tokens().filter((t) => V.layerOf(t) === 'tokens'), ...tokens().filter((t) => V.layerOf(t) === 'gm')];
+  for (const t of onTop) {
     const pos = action?.type === 'drag' && action.id === t.id ? action : t;
     if (diceHidden.has(t.id)) continue;
+    const gmLayer = V.layerOf(t) === 'gm';
     if (!tokenShown({ ...t, x: pos.x, y: pos.y }, views, g)) continue;
     const s = t.size * g;
     const cx = pos.x + s / 2, cy = pos.y + s / 2, r = s / 2;
     ctx.save();
     if (t.hidden) ctx.globalAlpha = 0.5;
+    if (gmLayer) ctx.globalAlpha = layer === 'gm' && tool !== 'walls' ? 0.8 : 0.35;
+    else if (store.isGM && layer === 'map' && tool !== 'walls') ctx.globalAlpha *= 0.45;
     const fallen = typeof t.fallen === 'number' && !(action?.type === 'drag' && action.id === t.id);
     if (fallen) {
       // knocked over by the dice: lying on its side, pointing the way it fell
@@ -633,10 +733,10 @@ function draw() {
       ctx.stroke();
       ctx.restore();
     }
-    if (!framed || t.id === selectedId || t.hidden) {
+    if (!framed || t.id === selectedId || t.hidden || gmLayer) {
       ctx.lineWidth = Math.max(2 / z, s * 0.04);
-      ctx.strokeStyle = t.id === selectedId ? '#f3c26b' : '#0009';
-      if (t.hidden) ctx.setLineDash([s * 0.08, s * 0.06]);
+      ctx.strokeStyle = t.id === selectedId ? '#f3c26b' : gmLayer ? '#b58cff' : '#0009';
+      if (t.hidden || gmLayer) ctx.setLineDash([s * 0.08, s * 0.06]);
       ctx.beginPath();
       ctx.arc(cx, cy, r * (framed ? 1 : 0.92), 0, Math.PI * 2);
       ctx.stroke();

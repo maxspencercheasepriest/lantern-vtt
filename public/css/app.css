@@ -83,6 +83,11 @@ body:not(.is-gm) .gm-only { display: none !important; }
 /* toolbar */
 .toolstack { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: calc(100% - 24px); z-index: 5; pointer-events: none; }
 .toolstack > * { pointer-events: auto; }
+.layer-bar { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 6px; border: 1px solid var(--line-2); border-radius: 8px; }
+.layer-bar .layer-label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 2px; }
+.layer-bar [data-layer="gm"].active { background: #6b4bb0; border-color: #b58cff; color: #fff; }
+.layer-bar [data-layer="map"].active { background: #3d6b4a; border-color: #6fbf73; color: #fff; }
+body[data-layer="gm"] .stage canvas#map { box-shadow: inset 0 0 0 3px #b58cff55; }
 .toolbar { display: flex; gap: 4px; background: #18181bdd; border: 1px solid var(--line); border-radius: 10px; padding: 4px; backdrop-filter: blur(6px); flex-wrap: wrap; align-items: center; }
 .tool { background: none; border: 1px solid transparent; border-radius: 6px; padding: 5px 10px; cursor: pointer; color: var(--muted); }
 .tool:hover { color: var(--text); }
@@ -712,6 +717,31 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .push-warn { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #d9534f1f; color: #f0b9b6; border: 1px solid #d9534f55; }
 .btn.push.armed { background: #a8322e; border-color: #a8322e; color: #fff; }
 .sheet input.tick { width: 16px; height: 16px; margin: 0; accent-color: var(--amber, #e8a33d); }
+/* folders inside folders (foldertree.js): notes, handouts, tables, NPCs */
+.ft-sec { margin: 4px 0 10px; }
+.ft-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; min-height: 26px; }
+.ft-head h3 { margin: 6px 0 4px; }
+.ft-head .btn.small { padding: 2px 8px; font-size: 12px; }
+.ft { margin: 2px 0; }
+.ft > .ft-kids { margin-left: 9px; padding-left: 8px; border-left: 1px solid var(--line); }
+.ft > .ft-kids > .ft-items { padding-top: 4px; }
+.ft-bar { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; padding: 4px 6px; border-radius: 6px; user-select: none; }
+.ft-bar::-webkit-details-marker { display: none; }
+.ft-bar:hover { background: #ffffff08; }
+.ft-icon { width: 16px; height: 12px; flex: none; position: relative; border-radius: 2px 3px 3px 3px; background: var(--amber); opacity: .75; }
+.ft-icon::before { content: ''; position: absolute; left: 0; top: -3px; width: 7px; height: 4px; background: inherit; border-radius: 2px 2px 0 0; }
+.ft[open] > .ft-bar .ft-icon { opacity: 1; background: var(--amber-2); }
+.ft-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.ft-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.ft-acts { display: none; gap: 2px; }
+.ft-bar:hover .ft-acts, .ft-bar:focus-within .ft-acts { display: inline-flex; }
+@media (hover: none) { .ft-acts { display: inline-flex; } }
+.ft-acts .iconbtn { font-size: 12px; padding: 0 3px; }
+.ft-input { width: 100%; font: inherit; }
+.ft-new { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
+.ft-new .ft-ask { flex: 1; }
+.ft-over { outline: 2px dashed var(--amber); outline-offset: -2px; background: #e8a33d14; }
+.gp-tree { padding: 0 6px 6px; }
 /* Library → Handouts */
 .handout-q { width: 100%; margin: 6px 0; }
 .ho-group { margin: 6px 0; border: 1px solid var(--line, #2a2f37); border-radius: 8px; }
@@ -720,7 +750,7 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .ho-group > summary::before { content: '▸ '; color: var(--muted, #8a8f98); }
 .ho-group[open] > summary::before { content: '▾ '; }
 .ho-list { list-style: none; margin: 0; padding: 0 6px 6px; }
-.ho { display: grid; grid-template-columns: 44px 1fr auto auto auto; gap: 6px; align-items: center; padding: 4px; border-radius: 6px; }
+.ho { display: grid; grid-template-columns: 44px 1fr auto auto auto auto; gap: 6px; align-items: center; padding: 4px; border-radius: 6px; }
 .ho .btn { padding: 3px 10px; font-size: 12px; }
 .ho:hover { background: #ffffff08; }
 .ho img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; cursor: zoom-in; background: #0002; }

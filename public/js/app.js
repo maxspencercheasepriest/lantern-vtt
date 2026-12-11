@@ -1,5 +1,5 @@
 import { $, $$, esc, store, toast, call, uploadImage, imageSize, debounce, openWindow, closeWindow } from './util.js';
-import { initMap, viewCenter, requestDraw, snapToken } from './map.js';
+import { initMap, viewCenter, requestDraw, snapToken , getLayer } from './map.js';
 import { initRolls, roll, renderRollCard, rollSource, setRollSource } from './rolls.js';
 import { initSheets, openSheet } from './sheets.js';
 import { initGoDice } from './godice.js';
@@ -404,7 +404,7 @@ $('#tok-add').onclick = async () => {
   try {
     await call(socket, 'token:add', {
       ...pos, size, label: $('#tok-label').value.trim(), color: $('#tok-color').value,
-      owners: owner ? [owner] : [], hidden: $('#tok-hidden').checked, image: tokenImage,
+      owners: owner ? [owner] : [], hidden: $('#tok-hidden').checked, image: tokenImage, layer: getLayer(),
     });
     tokenImage = null;
     $('#tok-file-name').textContent = '';
@@ -418,7 +418,7 @@ function openTokenDialog(t) {
     if (t.sheetId && store.sheets.some((s) => s.id === t.sheetId)) openSheet(t.sheetId);
     return;
   }
-  const w = openWindow(`token:${t.id}`, { title: `Token — ${t.label || 'unnamed'}`, width: 360, height: 470 });
+  const w = openWindow(`token:${t.id}`, { title: `Token — ${t.label || 'unnamed'}`, width: 360, height: 510 });
   const players = [...new Set([...store.users.filter((u) => !u.isGM).map((u) => u.name), ...(t.owners || []).filter((o) => o !== '*')])];
   w.body.innerHTML = `
     <div class="dialog">
@@ -427,6 +427,8 @@ function openTokenDialog(t) {
         <label>Colour <input type="color" name="color" value="${esc(t.color || '#c0392b')}"></label>
         <label>Size (squares) <input type="number" name="size" value="${t.size}" min="0.25" max="20" step="0.25"></label>
         <label>Sheet <select name="sheetId"><option value="">— none —</option>${store.sheets.map((s) => `<option value="${s.id}" ${s.id === t.sheetId ? 'selected' : ''}>${esc(s.data?.name || 'Unnamed')}</option>`).join('')}</select></label>
+        <label>Layer <select name="layer" title="Map: scenery under everything. Tokens: the usual. GM: only you see it">
+          ${[['map', 'Map (scenery)'], ['tokens', 'Tokens'], ['gm', 'GM only']].map(([k, n]) => `<option value="${k}" ${(t.layer || 'tokens') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="check"><input type="checkbox" name="hidden" ${t.hidden ? 'checked' : ''}> Hidden from players</label>
         <label class="check"><input type="checkbox" name="locked" ${t.locked ? 'checked' : ''}> Locked (only GM can move)</label>
       </div>
@@ -459,7 +461,7 @@ function openTokenDialog(t) {
       if (a === 'save') {
         const patch = {
           label: q('label').value.trim(), color: q('color').value, size: Number(q('size').value) || 1,
-          sheetId: q('sheetId').value || null, hidden: q('hidden').checked, locked: q('locked').checked,
+          sheetId: q('sheetId').value || null, hidden: q('hidden').checked, locked: q('locked').checked, layer: q('layer').value,
           owners: [...w.body.querySelectorAll('[name=owner]:checked')].map((x) => x.value),
         };
         if (image) Object.assign(patch, { image, framed: false }); // a plain picture: back to a colour rim

@@ -98,7 +98,7 @@ function buildNotes(st) {
   let chapter = '';
   const hasKids = (sec) => { const i = r.sections.indexOf(sec); return !!r.sections[i + 1] && r.sections[i + 1].level > sec.level; };
   let chapterHasKids = false;
-  // "Call of Cthulhu - Masks of Nyarlathotep" → chapter folders called "Masks of Nyarlathotep: America"
+  // "Call of Cthulhu - Masks of Nyarlathotep" → a folder "Masks of Nyarlathotep" with a folder per chapter inside
   const base = st.folder.includes(' - ') ? st.folder.split(' - ').pop().trim() || st.folder : st.folder;
   const unique = (t, page) => {
     let title = t.slice(0, 110);
@@ -119,7 +119,7 @@ function buildNotes(st) {
       if (skipping) { current = null; continue; }
       current = {
         title: unique(sec.title, sec.page), level: sec.level, page: sec.page,
-        folder: byChapter && chapterHasKids ? `${base.slice(0, 34)}: ${short(chapter)}`.slice(0, 60) : st.folder,
+        folder: byChapter && chapterHasKids ? `${base.replace(/\//g, '-')}/${short(chapter).replace(/\//g, '-')}` : st.folder.replace(/\//g, '-'),
         body: `*From [[pdf:${doc.title}#${sec.page}|${doc.title}, p. ${sec.page}]]*\n\n${sec.text}`,
       };
       notes.push(current);

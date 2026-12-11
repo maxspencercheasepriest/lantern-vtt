@@ -47,7 +47,13 @@
           <button data-tool="ping" class="tool" title="Ping a spot (P) — or Alt+click anywhere">Ping</button>
           <button data-tool="draw" class="tool" title="Draw on the map (D)">Draw</button>
           <span class="gm-only sep"></span>
-          <button data-tool="walls" class="tool gm-only" title="Walls and doors for line of sight (W)">Walls</button>
+          <span id="layer-bar" class="gm-only layer-bar" role="group" aria-label="Map layers">
+            <span class="layer-label" title="Map layers: you can only pick up things on the layer you're working on">Layer</span>
+            <button data-layer="map" class="tool" title="Map layer: scenery and pictures under everything; players see it but can't move it. Drop pictures on the map to add them (1)">Map</button>
+            <button data-layer="tokens" class="tool" title="Token layer: characters, monsters and things players can move (2)">Tokens</button>
+            <button data-layer="gm" class="tool" title="GM layer: only you see it. Hide monsters, traps and notes here, then move them to the token layer (3)">GM</button>
+            <button data-layer="walls" data-tool="walls" class="tool" title="Walls and doors for line of sight (W or 4)">Walls</button>
+          </span>
           <label class="tool gm-only fog-quick" title="Fog of war on this scene">Fog
             <select id="fog-mode-quick" aria-label="Fog of war">
               <option value="off">Off</option><option value="manual">By hand</option><option value="sight">Line of sight</option>

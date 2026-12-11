@@ -79,7 +79,7 @@ export function entryFromToken(t) {
   const pc = (t.owners || []).some((o) => o && o !== '*') || !!sheet?.owner;
   return {
     name: t.label || sheet?.data?.name || 'Token', tokenId: t.id, sheetId: t.sheetId || null,
-    side: pc ? 'pc' : 'npc', hidden: !!t.hidden,
+    side: pc ? 'pc' : 'npc', hidden: !!t.hidden || t.layer === 'gm',
     initMod: sys?.initMod ? sys.initMod(sheet.data) : 0,
     hp: sheet ? null : t.bar && t.bar.max ? { cur: t.bar.cur, max: t.bar.max } : null,
   };

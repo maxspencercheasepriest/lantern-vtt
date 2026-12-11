@@ -15,13 +15,14 @@ Flick runs it on **Intel Macs** as the GM: point them to the `-mac-x64.dmg` file
 
 ## How Flick likes to work
 
-- Wants features built end to end, then pushed to GitHub, with installers built.
+- Wants features built end to end, then pushed to GitHub.
+- **Releases are Lantern Plus only for now** (Flick, 11 Dec 2026): after a core change, push it, move Plus's `core/` to it and push/build Plus (the Lantern Server package). Don't trigger the core's installer build (desktop/Android) or suggest tagging the core unless Flick asks for installers.
 - **Always update Lantern Plus too** (Flick, 29 Nov 2026): after pushing a core change, move Lantern Plus's `core` submodule to it, run Plus's tests, bump Plus's version, push and build it, so lanternrpg.party gets every change. Do Plus first, before waiting on the core's installer build.
 - Plain, non-jargon explanations: Flick is technical (IT/infrastructure) but not a JS developer.
 - Asks questions when a choice really matters, and otherwise expects Claude to get on with it.
 - Sometimes says "don't implement yet": respect that.
 - Tests on a real Mac, with friends joining through the share link (Safari works).
-- After a build, give **direct artifact download links** (for the Mac: the `-mac-x64.dmg` inside the Mac artifact), because the Actions page hides artifacts while a run is still in progress.
+- After a build, give **direct artifact download links** (for Plus: the `lantern-server` artifact; for the Mac, if installers are ever asked for: the `-mac-x64.dmg` inside the Mac artifact), because the Actions page hides artifacts while a run is still in progress.
 
 ## Feature map: where things live
 

@@ -46,6 +46,7 @@
           <button data-tool="measure" class="tool" title="Measure distance (M)">Measure</button>
           <button data-tool="ping" class="tool" title="Ping a spot (P) — or Alt+click anywhere">Ping</button>
           <button data-tool="draw" class="tool" title="Draw on the map (D)">Draw</button>
+          <button data-tool="fx" class="tool" title="Effects: fire, water, smoke and magic left on the map (GM), or an explosion, spell or splash (F)">FX</button>
           <span class="gm-only sep"></span>
           <span id="layer-bar" class="gm-only layer-bar" role="group" aria-label="Map layers">
             <span class="layer-label" title="Map layers: you can only pick up things on the layer you're working on">Layer</span>
@@ -64,6 +65,7 @@
           <button id="fog-undo" class="tool gm-only fog-manual" title="Undo last fog change">Undo fog</button>
           <button id="sight-preview" class="tool gm-only fog-sight" title="See the map the way the players do">Player view</button>
         </div>
+        <div id="fx-opts" class="tool-opts fx-opts" hidden></div>
         <div id="draw-opts" class="tool-opts" hidden>
           <span class="seg">
             <button data-shape="free" title="Pen">✎</button><button data-shape="line" title="Line">╱</button><button data-shape="arrow" title="Arrow">➚</button><button data-shape="rect" title="Rectangle">▭</button><button data-shape="ellipse" title="Circle / ellipse">◯</button><button data-shape="text" title="Text">T</button><button data-shape="erase" title="Eraser: click or drag over drawings">⌫</button>

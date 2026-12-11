@@ -1,6 +1,7 @@
 import { serverUrl } from './net.js';
 import { store, $, $$, call, toast, uploadImage, imageSize } from './util.js';
 import * as V from '/shared/vision.js';
+import { initFx, fxDown, renderPlacedFx, renderBursts } from './fx.js';
 import { initDraw, drawDown, drawMove, drawUp, renderDrawings, cancelDraw } from './draw.js';
 import { initSight, computeViews, renderSightFog, renderWalls, tokenShown, seeingAsPlayer, sightOn, doorAt, toggleDoor, wallDown, wallMove, wallUp, wallHover, endChain, chaining } from './sight.js';
 
@@ -179,6 +180,7 @@ export function initMap(s, opts) {
   const mapApi = { zoom: () => view.zoom, requestDraw, toScreen: (x, y) => ({ x: x * view.zoom + view.x, y: y * view.zoom + view.y }) };
   window.__lantern_view = () => ({ ...view }); // read-only, for automated tests
   initDraw(s, mapApi);
+  initFx(s, mapApi);
   initSight(s, mapApi);
   $('#fog-undo').onclick = () => call(socket, 'fog:set', { undo: true }).catch((e) => toast(e.message, true));
   $('#zoom-in').onclick = () => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25);
@@ -189,7 +191,7 @@ export function initMap(s, opts) {
     if (e.target.closest('input, textarea, select, [contenteditable]')) return;
     if (e.code === 'Space') { spaceHeld = true; canvas.style.cursor = 'grab'; e.preventDefault(); return; }
     if (e.key === 'Escape') { endChain(); return; }
-    const keys = { v: 'select', m: 'measure', p: 'ping', d: 'draw', w: 'walls', r: 'reveal', h: 'hide' };
+    const keys = { v: 'select', m: 'measure', p: 'ping', d: 'draw', w: 'walls', r: 'reveal', h: 'hide', f: 'fx' };
     const k = e.key.toLowerCase();
     if (keys[k] && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if ((k === 'r' || k === 'h' || k === 'w') && !store.isGM) return;
@@ -255,6 +257,7 @@ export function setTool(t) {
   $$('#toolbar [data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
   $('#draw-opts').hidden = t !== 'draw';
   $('#wall-opts').hidden = t !== 'walls';
+  $('#fx-opts').hidden = t !== 'fx';
   canvas.style.cursor = t === 'select' ? '' : 'crosshair';
   requestDraw();
 }
@@ -458,6 +461,7 @@ function down(e) {
     action = { type: 'fog', mode: tool, a: w, b: w };
     return;
   }
+  if (tool === 'fx') { fxDown(w); requestDraw(); return; }
   if (tool === 'draw') {
     if (drawDown(w, e)) action = { type: 'draw' };
     requestDraw();
@@ -665,6 +669,9 @@ function draw() {
   // drawings sit on the map, under the tokens
   renderDrawings(ctx, z);
 
+  // fire, water, smoke, magic circles left on the scene (fx.js): under the tokens
+  const fxMoving = renderPlacedFx(ctx, z, performance.now());
+
   // what the party can see (line of sight)
   const views = computeViews(action?.type === 'drag' ? action : null);
   lastViews = views;
@@ -767,6 +774,9 @@ function draw() {
     ctx.restore();
   }
 
+  // explosions, spells, splashes: over the tokens, under the fog
+  const burstsPlaying = renderBursts(ctx, z, performance.now());
+
   // fog
   const fog = store.scene.fog;
   if (fog.mode === 'sight') {
@@ -857,8 +867,11 @@ function draw() {
   // where the table display is looking (GM): a dashed frame the size of the TV, in real squares
   if (store.isGM && store.displays?.length) renderTableFrames(z, m);
 
-  if (animating) requestDraw();
+  if (animating || burstsPlaying) requestDraw();
+  // placed effects keep moving: about 30 frames a second is plenty, and kinder to laptops
+  else if (fxMoving && !fxTimer) fxTimer = setTimeout(() => { fxTimer = null; requestDraw(); }, 33);
 }
+let fxTimer = null;
 
 /** The table display's footprint on the map, so the GM can see what's on the TV (and drag it with the 📺 tool). */
 export function tableFrame(m = map()) {

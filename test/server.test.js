@@ -1480,3 +1480,30 @@ test('note folders: make, nest, move, rename, delete; GM layer tokens stay with 
     assert.ok(t2 && !('layer' in t2));
   } finally { gm.close(); pl.close(); }
 });
+
+test('map effects: the GM places fire and water (GM-layer ones stay hidden); anyone can cast a burst', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'fx', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'fx', name: 'Portia' });
+    assert.equal((await emit(pl, 'fx:add', { kind: 'fire', x: 10, y: 10 })).error, 'GM only');
+    assert.match((await emit(gm, 'fx:add', { kind: 'lava', x: 0, y: 0 })).error, /Pick fire/);
+    const fire = await emit(gm, 'fx:add', { kind: 'fire', x: 140, y: 140, r: 1 });
+    await emit(gm, 'fx:add', { kind: 'water', x: 300, y: 300, r: 99, layer: 'gm' });
+    await new Promise((r) => setTimeout(r, 120));
+    const seen = next(pl, 'scene');
+    await emit(gm, 'fx:add', { kind: 'smoke', x: 0, y: 0 });
+    const sc = await seen;
+    assert.deepEqual(sc.fx.map((f) => f.kind), ['fire', 'smoke']); // the GM-layer water isn't sent
+    const gmSeen = next(gm, 'scene');
+    await emit(gm, 'fx:remove', { id: fire.id });
+    const g = await gmSeen;
+    assert.deepEqual(g.fx.map((f) => f.kind), ['water', 'smoke']);
+    assert.equal(g.fx[0].r, 20); // capped
+    // a player's spell reaches everyone on the scene
+    const got = next(gm, 'fx:burst');
+    pl.emit('fx:burst', { kind: 'spell', x: 50, y: 60, color: '#ff00aa' });
+    const b = await got;
+    assert.equal(b.kind, 'spell'); assert.equal(b.from, 'Portia'); assert.equal(b.color, '#ff00aa');
+  } finally { gm.close(); pl.close(); }
+});

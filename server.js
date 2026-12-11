@@ -20,6 +20,7 @@ import {
   RULESETS, freshCombat, newEntry, cleanEntry, sortEntries, rollInitiative, nextTurn, combatFor,
   cleanNote, noteVisible, noteEditable, cleanNoteFolders, keepDeepest,
 } from './campaign.js';
+import { cleanFx, FX_LIMITS } from './shared/fx.js';
 import { cleanPath, isWithin, movePath, parentOf, nameOf, joinPath, ancestorsOf, FOLDER_LIMITS } from './shared/folders.js';
 import * as SB from './soundboard.js';
 import * as V from './shared/vision.js';
@@ -187,6 +188,7 @@ export function startServer(opts = {}) {
       playerDraw: true,
       dice: 'screen', // 3D dice: 'screen' (over everyone's screen), 'table' (on the map, knocking tokens about) or 'off'
       devices: [],    // security on a generated map: cameras, door locks, alarm, turrets (see 'scene:build')
+      fx: [],         // map effects left on the scene: fire, water, smoke, magic circles (shared/fx.js)
     };
   }
   const CAMERA_HALF = 0.65; // a camera sees about 75 degrees either way of where it points
@@ -198,7 +200,8 @@ export function startServer(opts = {}) {
     if (!['off', 'manual', 'sight'].includes(fog.mode)) fog.mode = sc.fog?.enabled ? 'manual' : 'off';
     delete fog.enabled;
     return { ...base, ...sc, id: sc.id || base.id, map: { ...base.map, ...(sc.map || {}) }, fog,
-      tokens: sc.tokens || [], drawings: sc.drawings || [], walls: sc.walls || [], devices: sc.devices || [] };
+      tokens: sc.tokens || [], drawings: sc.drawings || [], walls: sc.walls || [], devices: sc.devices || [],
+      fx: (Array.isArray(sc.fx) ? sc.fx : []).flatMap((f) => { try { return [{ id: typeof f.id === 'string' ? f.id.slice(0, 32) : uid(), ...cleanFx(f) }]; } catch { return []; } }) };
   }
   const sceneById = (room, id) => room.scenes.find((x) => x.id === id) || null;
   const activeScene = (room) => sceneById(room, room.activeScene) || room.scenes[0];
@@ -327,6 +330,7 @@ export function startServer(opts = {}) {
       walls: viewer.isGM ? sc.walls : sc.walls.map((w) => (w.secret && !w.found ? { id: w.id, a: w.a, b: w.b, kind: 'wall' } : w)),
       // players only learn about cameras the crew has hacked into (they see through them)
       devices: viewer.isGM ? sc.devices : sc.devices.filter((d) => d.type === 'camera' && d.state === 'looped'),
+      fx: viewer.isGM ? sc.fx : sc.fx.filter((f) => f.layer !== 'gm'), // effects on the GM layer stay with the GM
     };
   }
   /** Hacked cameras the party can see through, as viewpoints with a cone. */
@@ -2222,6 +2226,35 @@ export function startServer(opts = {}) {
       const [t] = sc.tokens.splice(i, 1);
       if (p.to === 'front') sc.tokens.push(t); else sc.tokens.unshift(t);
       sendScene(room); save(room); ok(ack);
+    }));
+
+    // ----- map effects (shared/fx.js): placed ones are the GM's and saved with the scene; bursts are anyone's, not saved -----
+    socket.on('fx:add', gmOnly((p, ack) => {
+      const sc = sceneOf(room, me());
+      if (sc.fx.length >= FX_LIMITS.perScene) throw new Error(`That's ${FX_LIMITS.perScene} effects on this scene: remove some first`);
+      const f = { id: uid(), ...cleanFx(p) };
+      sc.fx.push(f);
+      sendScene(room); save(room); ok(ack, { id: f.id });
+    }));
+    socket.on('fx:remove', gmOnly((p, ack) => {
+      const sc = sceneOf(room, me());
+      sc.fx = sc.fx.filter((f) => f.id !== p.id);
+      sendScene(room); save(room); ok(ack);
+    }));
+    socket.on('fx:clear', gmOnly((p, ack) => {
+      sceneOf(room, me()).fx = [];
+      sendScene(room); save(room); ok(ack);
+    }));
+    let lastBurst = 0;
+    socket.on('fx:burst', guard((p, ack) => {
+      const now = Date.now();
+      if (!me().isGM && now - lastBurst < 600) return; // a player can't spam them
+      if (!me().isGM && sceneOf(room, me()).playerDraw === false) throw new Error('The GM has turned off drawing for players on this scene');
+      lastBurst = now;
+      const b = { ...cleanFx(p, { burst: true }), from: me().name };
+      const where = sceneOf(room, me()).id;
+      for (const s of room.sockets) if (sceneOf(room, s.data).id === where) s.emit('fx:burst', b);
+      if (typeof ack === 'function') ok(ack);
     }));
 
     socket.on('ping', guard((p) => {

@@ -696,6 +696,15 @@ GM only:
 
 On a phone, Lantern opens as **your character sheet**, filling the screen, with a bar along the bottom: **Sheet**, **Dice**, **Chat**, **Map** and **More** (everything else). Roll straight from the sheet: your result pops up over it for a few seconds (tap to close), so you don't need to go to the chat. If you have more than one character, pick between them at the top. No character yet? **+ New sheet** or **🎲 Quick character**. **More ▸ 🖥 Full table on this device** switches back to the normal layout (and **📱 Phone view** turns it on, on a tablet or computer). Adding `?phone=1` to the address does the same.
 
+### Effects on the map (FX)
+
+The toolbar's **FX** tool (or F):
+
+- **Fire, Water, Smoke, Magic circle** (GM): click the map to leave one there. They animate for everyone and stay with the scene. Pick the size (in squares) and, for the magic circle, a colour. On the GM layer they're only shown to you. **Remove** takes one away (click it); **Clear all** empties the scene.
+- **Explosion, Spell, Splash**: a one-off burst where you click, seen by everyone on that scene. Players can cast them too (unless the scene has drawing for players turned off). Spells take any colour.
+
+Effects sit under the fog, so players only see the ones their characters could see. They're drawn by Lantern itself: no pictures to download or license.
+
 ### Map layers (GM)
 
 The toolbar's **Layer** buttons work like Roll20's. You can only pick up things on the layer you're on:

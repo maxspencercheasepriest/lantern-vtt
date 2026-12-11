@@ -692,6 +692,10 @@ GM only:
 - Double-click your token to open its sheet.
 - Make your own sheets in the **Sheets** tab. Tick *Visible to everyone* to share one.
 
+### On a phone
+
+On a phone, Lantern opens as **your character sheet**, filling the screen, with a bar along the bottom: **Sheet**, **Dice**, **Chat**, **Map** and **More** (everything else). Roll straight from the sheet: your result pops up over it for a few seconds (tap to close), so you don't need to go to the chat. If you have more than one character, pick between them at the top. No character yet? **+ New sheet** or **🎲 Quick character**. **More ▸ 🖥 Full table on this device** switches back to the normal layout (and **📱 Phone view** turns it on, on a tablet or computer). Adding `?phone=1` to the address does the same.
+
 ### Map layers (GM)
 
 The toolbar's **Layer** buttons work like Roll20's. You can only pick up things on the layer you're on:

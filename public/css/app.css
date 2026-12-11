@@ -1221,3 +1221,55 @@ body.td-idle .td-hint { opacity: 0; }
 .dev-hooks { display: grid; gap: 6px; }
 .dev-hooks input { width: 100%; }
 .dev-win .wrap { flex-wrap: wrap; gap: 6px; align-items: center; }
+
+
+/* ---------- phone view (phone.js): the character sheet first, a bar along the bottom ---------- */
+.phone-bar, .phone-switch { display: none; }
+@media (max-width: 820px) { .phone-switch { display: block; margin: 6px 8px 0; font-size: 12px; } }
+body.phone .phone-switch { display: block; margin: 6px 8px 0; font-size: 12px; }
+body.phone { --pb: 58px; }
+body.phone .phone-bar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: var(--pb); padding-bottom: env(safe-area-inset-bottom); z-index: 60; background: var(--panel); border-top: 1px solid var(--line-2); }
+.phone-bar button { flex: 1; background: none; border: 0; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 11px; position: relative; cursor: pointer; }
+.phone-bar button span:first-child { font-size: 20px; line-height: 1; }
+.phone-bar button.active { color: var(--amber-2); }
+.phone-bar .pv-badge { position: absolute; top: 8px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+body.phone .app { display: block; height: calc(100dvh - var(--pb)); }
+body.phone .stage, body.phone .sidebar { position: absolute; inset: 0 0 var(--pb) 0; height: auto; border: 0; }
+body.phone[data-pv="sheet"] .stage, body.phone[data-pv="sheet"] .sidebar { visibility: hidden; }
+body.phone[data-pv="map"] .sidebar { display: none; }
+body.phone:not([data-pv="map"]) .stage { visibility: hidden; }
+body.phone[data-pv="chat"] .sidebar .tabs, body.phone[data-pv="dice"] .sidebar .tabs { display: none; }
+/* windows fill the screen above the bar; on the map, other windows are tucked away */
+body.phone .window { left: 0 !important; top: 0 !important; width: 100vw !important; height: calc(100dvh - var(--pb)) !important; max-height: none; border-radius: 0; resize: none; min-width: 0; }
+body.phone[data-pv="map"] .window { display: none; }
+body.phone .window.pv-sheet { z-index: 19; }
+body.phone:not([data-pv="sheet"]) .window.pv-sheet { display: none; }
+body.phone .window .win-head { min-height: 44px; }
+body.phone .window .win-head .close { font-size: 20px; padding: 6px 12px; }
+body.phone .window.pv-sheet .win-head .close { display: none; }
+.pv-switch { margin-left: 8px; max-width: 45vw; }
+body.phone .sheet input, body.phone .sheet select, body.phone .sheet textarea { font-size: 16px; } /* no zooming in on iPhones */
+body.phone .sheet .fields { grid-template-columns: 1fr 1fr !important; }
+body.phone .sheet [data-roll], body.phone .sheet button { min-height: 32px; }
+.phone-nosheet { display: none; }
+body.phone[data-pv="sheet"] .phone-nosheet:not([hidden]) { display: block; position: fixed; inset: 0 0 var(--pb) 0; padding: 24px 18px; background: var(--bg); z-index: 18; overflow: auto; }
+.phone-pick { list-style: none; padding: 0; display: grid; gap: 8px; }
+.phone-pick button { width: 100%; text-align: left; padding: 12px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font-size: 16px; }
+.phone-roll { position: fixed; left: 50%; bottom: calc(var(--pb, 0px) + 16px); transform: translate(-50%, 30px); opacity: 0; pointer-events: none; z-index: 70; background: var(--panel-2); border: 1px solid var(--amber); border-radius: 14px; padding: 10px 22px 12px; text-align: center; min-width: 180px; box-shadow: 0 16px 50px #000c; transition: .25s; }
+.phone-roll.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.phone-roll .pr-label { font-size: 13px; color: var(--muted); }
+.phone-roll .pr-total { font: 700 40px/1.1 var(--display); color: var(--amber-2); }
+.phone-roll .pr-expr { font-size: 12px; }
+body.phone .toast { bottom: calc(var(--pb) + 12px); }
+body.phone .layer-bar { display: none; }
+/* sheets on a phone: nothing wider than the screen; long rows (weapons) wrap onto a second line */
+body.phone .window .win-body { overflow-x: hidden; padding-left: 10px; padding-right: 10px; }
+body.phone .sheet, body.phone .sheet * { min-width: 0; }
+body.phone .sheet .hdr { grid-template-columns: 56px 1fr; }
+body.phone .sheet .portrait { width: 56px; height: 56px; }
+body.phone .sheet .fields { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)) !important; }
+body.phone .sheet .li[style*="auto auto"]:not(.hd) { display: flex !important; flex-wrap: wrap; gap: 4px 6px; }
+body.phone .sheet .li[style*="auto auto"]:not(.hd) > :first-child { flex: 1 1 100%; }
+body.phone .sheet .li[style*="auto auto"]:not(.hd) > * { flex: 1 1 54px; }
+body.phone .sheet .li.hd[style*="auto auto"] { display: none !important; }
+body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !important; }

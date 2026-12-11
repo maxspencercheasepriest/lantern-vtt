@@ -2,6 +2,7 @@ import { $, $$, esc, store, toast, call, uploadImage, imageSize, debounce, openW
 import { initMap, viewCenter, requestDraw, snapToken , getLayer } from './map.js';
 import { initRolls, roll, renderRollCard, rollSource, setRollSource } from './rolls.js';
 import { initSheets, openSheet } from './sheets.js';
+import { initPhone } from './phone.js';
 import { initGoDice } from './godice.js';
 import { initLibrary, renderHandoutCard, openPdfByTitle } from './library.js';
 import { initCombat, addTokens } from './combat.js';
@@ -523,6 +524,7 @@ initLibrary(socket, {
 });
 initMap(socket, { onTokenOpen: openTokenDialog });
 initSheets(socket);
+initPhone(socket);
 initGoDice({
   postLooseRoll: ({ result, sources, label }) =>
     call(socket, 'roll:physical', { result, sources, label, visibility: gmOnly.checked ? 'gm' : 'all' }).catch((e) => toast(e.message, true)),

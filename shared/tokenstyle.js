@@ -61,6 +61,7 @@ export function cleanTokenDesign(d) {
     pipText: text(x.pipText, 2),
     pipAt: Object.hasOwn(PIP_SPOTS, x.pipAt) ? x.pipAt : 'tr',
     size: [1, 2, 3].includes(Number(x.size)) ? Number(x.size) : 1,
+    ...(x.made === true ? { made: true } : {}), // built from parts (tokenparts-ui.js): the saved picture is the whole token
   };
 }
 

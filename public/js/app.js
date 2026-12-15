@@ -34,6 +34,7 @@ import { initThumb } from './thumb.js';
 import { initMapgen } from './mapgen-ui.js';
 import { initSubsector } from './subsector-ui.js';
 import { initTravGen } from './travgen-ui.js';
+import { initLifePath } from './lifepath-ui.js';
 import { initPools } from './pools.js';
 import { initClocks, addClock } from './clocks.js';
 
@@ -515,6 +516,7 @@ initThumb(socket);
 initMapgen(socket);
 initSubsector(socket);
 initTravGen(socket);
+initLifePath(socket);
 initPools(socket);
 initClocks(socket);
 $('#add-clock')?.addEventListener('click', addClock);

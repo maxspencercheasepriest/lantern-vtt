@@ -4,6 +4,7 @@ import { SETTINGS } from '../../shared/settings.js';
 import { roll } from './rolls.js';
 import { earnsTick, skillRow } from '/shared/coc.js';
 import { generate, CHOICES } from './chargen.js';
+import { openLifePath } from './lifepath-ui.js';
 
 let socket;
 const drafts = new Map();  // sheetId -> working copy of data while editing
@@ -68,6 +69,7 @@ function openGenerator(systemId) {
         <button class="btn cg-roll" title="Roll a new character">🎲 Reroll</button>
       </div>
       <div class="row cg-picks"></div>
+      <button class="btn ghost cg-slow" hidden title="Roll your way through your traveller's careers, term by term">🧭 Build step by step instead…</button>
       <label class="f">Name<input class="cg-name" maxlength="60"></label>
       <ul class="cg-log"></ul>
       <label class="check"><input type="checkbox" class="cg-chat" checked> Show the rolls in chat</label>
@@ -86,7 +88,9 @@ function openGenerator(systemId) {
       return g ? `<optgroup label="${esc(g)}">${o}</optgroup>` : o;
     }).join('')}</select></label>`).join('');
     box.querySelectorAll('select').forEach((s) => (s.onchange = reroll));
+    q('.cg-slow').hidden = q('.cg-sys').value !== 'traveller';
   };
+  q('.cg-slow').onclick = () => { w.close(); openLifePath({ onDone: (id) => { pendingOpen = id; } }); };
   const reroll = () => {
     const sys = systemFor(q('.cg-sys').value);
     const opts = Object.fromEntries([...q('.cg-picks').querySelectorAll('select')].map((s) => [s.dataset.pick, s.value]));

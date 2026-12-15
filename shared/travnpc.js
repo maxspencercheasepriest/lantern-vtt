@@ -54,7 +54,7 @@ const ARMOUR = {
 
 const S = (name, char) => ({ name, char });
 // Skill shorthands, with the characteristic each is usually rolled with.
-const SK = {
+export const SK = {
   admin: S('Admin', 'EDU'), advocate: S('Advocate', 'EDU'), animals: S('Animals (Handling)', 'DEX'),
   perform: S('Art (Performer)', 'INT'), instrument: S('Art (Instrument)', 'DEX'), write: S('Art (Write)', 'INT'),
   astro: S('Astrogation', 'EDU'), athDex: S('Athletics (Dexterity)', 'DEX'), athEnd: S('Athletics (Endurance)', 'END'), athStr: S('Athletics (Strength)', 'STR'),
@@ -71,7 +71,7 @@ const SK = {
   navigation: S('Navigation', 'INT'), persuade: S('Persuade', 'SOC'),
   smallCraft: S('Pilot (Small Craft)', 'DEX'), spacecraft: S('Pilot (Spacecraft)', 'DEX'), capitalShips: S('Pilot (Capital Ships)', 'DEX'),
   profession: S('Profession', 'INT'), recon: S('Recon', 'INT'), science: S('Science', 'EDU'),
-  stealth: S('Stealth', 'DEX'), steward: S('Steward', 'EDU'), streetwise: S('Streetwise', 'INT'), survival: S('Survival', 'EDU'),
+  seafarer: S('Seafarer (Personal)', 'DEX'), stealth: S('Stealth', 'DEX'), steward: S('Steward', 'EDU'), streetwise: S('Streetwise', 'INT'), survival: S('Survival', 'EDU'),
   tacMil: S('Tactics (Military)', 'INT'), tacNav: S('Tactics (Naval)', 'INT'), vacc: S('Vacc Suit', 'DEX'),
 };
 

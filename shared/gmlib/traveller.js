@@ -48,7 +48,8 @@ function npc(name, group, about, career, upp, skills, weapons, armour = '', note
     chars: Object.fromEntries(CH.map((c, i) => [c, { max: upp[i], cur: upp[i] }])),
     skills: skills.map((s) => { const [, n, l, c] = /^(.+):(-?\d+)\/(\w+)$/.exec(s); return { name: n, level: +l, char: c }; }),
     weapons: weapons.map(([n, damage, skill]) => ({ name: n, damage, skill })),
-    armour, notes,
+    // "Cloth armour (+8)" → protection 8, so the sheet's Take it button knows
+    armour: armour.replace(/\s*\(\+\d+\)\s*$/, ''), protection: +(/\(\+(\d+)\)/.exec(armour)?.[1] || 0), notes,
   } };
 }
 export const npcs = [

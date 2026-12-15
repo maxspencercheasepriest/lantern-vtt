@@ -20,9 +20,18 @@ const TRAV_CHARS = ['STR', 'DEX', 'END', 'INT', 'EDU', 'SOC'];
 // Traveller rules come from Flick's GoDice extension (js/lib/traveller.js), loaded as a global.
 const TR = () => globalThis.Traveller;
 const travDM = (v) => (TR() ? TR().charDM(v) : Math.floor((Number(v) || 0) / 3) - 2);
-const hex = (v) => (Number(v) || 0).toString(16).toUpperCase().replace(/^([0-9A-F]{2,})$/, '$1');
-const ehex = (v) => '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.max(0, Math.min(33, Number(v) || 0))] ?? hex(v);
+const ehex = (v) => '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.max(0, Math.min(33, Number(v) || 0))];
 const DIFFICULTIES = [[2, 'Simple 2+'], [4, 'Easy 4+'], [6, 'Routine 6+'], [8, 'Average 8+'], [10, 'Difficult 10+'], [12, 'Very Difficult 12+'], [14, 'Formidable 14+']];
+// PSI is optional: a sheet with no PSI score has no psionics
+const hasPsi = (d) => (+d.psi?.max || 0) > 0;
+const travVal = (d, c) => (c === 'PSI' ? d.psi?.cur : d.chars[c]?.cur);
+const travStatus = (d) => {
+  const T = TR();
+  const cur = Object.fromEntries(['STR', 'DEX', 'END'].map((c) => [c, +d.chars[c]?.cur || 0]));
+  const max = Object.fromEntries(['STR', 'DEX', 'END'].map((c) => [c, +d.chars[c]?.max || 0]));
+  return T ? T.woundStatus(cur, max) : '';
+};
+const STATUS_FLAG = { Wounded: 'neutral', 'Seriously wounded': 'bad', Unconscious: 'bad', Dead: 'bad' };
 
 const traveller = {
   id: 'traveller',
@@ -30,14 +39,15 @@ const traveller = {
   defaults: () => ({
     name: 'New Traveller', portrait: null, species: 'Human', age: '', career: '',
     chars: Object.fromEntries(TRAV_CHARS.map((c) => [c, { max: 7, cur: 7 }])),
+    psi: { max: 0, cur: 0 },
     skills: [
-      { name: 'Pilot (spacecraft)', level: 1, char: 'DEX' },
-      { name: 'Gun Combat (slug)', level: 0, char: 'DEX' },
+      { name: 'Pilot (Spacecraft)', level: 1, char: 'DEX' },
+      { name: 'Gun Combat (Slug)', level: 0, char: 'DEX' },
       { name: 'Vacc Suit', level: 0, char: 'DEX' },
     ],
     difficulty: 8, boon: 'none', dm: 0,
-    weapons: [{ name: 'Autopistol', damage: '3d6-3', skill: 'Gun Combat (slug)' }],
-    armour: '', credits: '', equipment: '', notes: '',
+    weapons: [{ name: 'Autopistol', damage: '3d6-3', skill: 'Gun Combat (Slug)' }],
+    armour: '', protection: 0, hurt: '', overflow: 'STR', rads: 0, credits: '', equipment: '', notes: '',
   }),
   rows: {
     skills: () => ({ name: '', level: 0, char: 'DEX' }),
@@ -50,18 +60,23 @@ const traveller = {
   render(d) {
     const upp = TRAV_CHARS.map((c) => ehex(d.chars[c].max)).join('');
     const skillNames = d.skills.map((s) => s.name).filter(Boolean);
+    const psi = hasPsi(d);
+    const charOpts = psi || d.skills.some((s) => s.char === 'PSI') ? [...TRAV_CHARS, 'PSI'] : TRAV_CHARS;
+    const status = travStatus(d);
+    const joat = TR()?.skillLevel(d.skills.map((x) => ({ name: x.name, level: +x.level || 0 })), 'Untrained skill');
     return `
     <div class="hdr">${portrait(d)}
       <div class="fields">
         ${field('Name', inp(d, 'name', 'class="name-input"'))}
         ${field('Species', inp(d, 'species'))}${field('Age', inp(d, 'age'))}${field('Career', inp(d, 'career'))}
-        <div class="f muted small">UPP <span class="mono" style="color:var(--text);font-size:15px">${esc(upp)}</span></div>
+        <div class="f muted small">UPP <span class="mono" style="color:var(--text);font-size:15px">${esc(upp)}</span>${psi ? ` · PSI ${esc(ehex(d.psi.max))}` : ''}</div>
       </div>
     </div>
     <div class="sheet-bar">
       ${field('Difficulty', sel(d, 'difficulty', DIFFICULTIES))}
       ${field('Boon / Bane', sel(d, 'boon', [['none', '—'], ['boon', 'Boon (3d6 keep 2 high)'], ['bane', 'Bane (3d6 keep 2 low)']]))}
       ${field('Extra DM', numInp(d, 'dm'))}
+      ${status && status !== 'Unhurt' ? `<span class="flag ${STATUS_FLAG[status] || ''}">${esc(status)}</span>` : ''}
     </div>
     <fieldset><legend>Characteristics</legend>
       <div class="stat-grid">${TRAV_CHARS.map((c) => `
@@ -70,6 +85,11 @@ const traveller = {
           <span class="dm">max ${numInp(d, `chars.${c}.max`, 'min="0" max="30" title="Maximum (before damage)"')}</span>
           ${rollBtn(`char:${c}`, `2D ${signed(travDM(d.chars[c].cur))}`)}
         </div>`).join('')}
+        <div class="stat${psi ? '' : ' muted'}" title="Psionic strength. Leave the maximum at 0 for a character with no psionics."><span class="k">PSI</span>
+          ${psi ? numInp(d, 'psi.cur', 'min="0" max="30" title="Current PSI points"') : ''}
+          <span class="dm">max ${numInp(d, 'psi.max', 'min="0" max="30" title="PSI score (0 = no psionics)"')}</span>
+          ${psi ? rollBtn('char:PSI', `2D ${signed(travDM(d.psi.cur))}`) : ''}
+        </div>
       </div>
     </fieldset>
     <fieldset><legend>Skills</legend>
@@ -77,15 +97,15 @@ const traveller = {
         <div class="li hd" style="grid-template-columns:1fr 56px 70px 74px 24px"><span>Skill</span><span>Level</span><span>Char</span><span></span><span></span></div>
         ${d.skills.map((s, i) => `
         <div class="li" style="grid-template-columns:1fr 56px 70px 74px 24px">
-          ${inp(d, `skills.${i}.name`, 'placeholder="Skill (speciality)"')}
+          ${inp(d, `skills.${i}.name`, 'list="trav-skills" placeholder="Skill (speciality)"')}
           ${numInp(d, `skills.${i}.level`, 'min="-3" max="6"')}
-          ${sel(d, `skills.${i}.char`, TRAV_CHARS)}
-          ${rollBtn(`skill:${i}`, signed(travDM(d.chars[s.char]?.cur) + (+s.level || 0)))}
+          ${sel(d, `skills.${i}.char`, charOpts)}
+          ${rollBtn(`skill:${i}`, signed(travDM(travVal(d, s.char)) + (+s.level || 0)))}
           <button class="del" data-del="skills:${i}" title="Remove">✕</button>
         </div>`).join('')}
       </div>
       <button class="add" data-add="skills">+ Skill</button>
-      <p class="muted small" style="margin:6px 0 0">Untrained skills: use level −3. Skill rolls are 2D + characteristic DM + level + extra DM.</p>
+      <p class="muted small" style="margin:6px 0 0">Skill rolls are 2D + characteristic DM + level + extra DM. A skill you don't have is ${joat ? signed(joat.level).replace('-', '−') : '−3'}${joat && joat.level > -3 ? ' (with your Jack-of-all-Trades)' : ''}: add it as a row at that level to roll it.${psi ? ' Psionic talents (Telepathy, Awareness…) are skills rolled with PSI.' : ''}</p>
     </fieldset>
     <fieldset><legend>Weapons</legend>
       <div class="list">
@@ -94,30 +114,61 @@ const traveller = {
           ${inp(d, `weapons.${i}.name`, 'placeholder="Weapon"')}
           ${inp(d, `weapons.${i}.skill`, 'list="trav-skills" placeholder="Skill"')}
           ${inp(d, `weapons.${i}.damage`, 'class="mono" placeholder="3d6"')}
-          ${rollBtn(`attack:${i}`, 'Attack')}${rollBtn(`damage:${i}`, 'Dmg')}
+          ${rollBtn(`attack:${i}`, 'Attack', 'Average 8+, whatever the difficulty above: range and cover are DMs')}${rollBtn(`damage:${i}`, 'Dmg')}
           <button class="del" data-del="weapons:${i}" title="Remove">✕</button>
         </div>`).join('')}
       </div>
       <button class="add" data-add="weapons">+ Weapon</button>
-      <datalist id="trav-skills">${[...new Set([...skillNames, ...(TR()?.SKILLS || []).map(([n]) => n)])].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-      <p class="muted small" style="margin:6px 0 0">Attacks use your level in the weapon's skill — another speciality counts as 0, untrained is −3 (less Jack-of-all-Trades).</p>
+      <datalist id="trav-skills">${[...new Set([...skillNames, 'Jack-of-all-Trades', ...(TR()?.SKILLS || []).map(([n]) => n)])].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <p class="muted small" style="margin:6px 0 0">Attacks are against 8+ and use your level in the weapon's skill: another speciality counts as 0, untrained is −3 (less Jack-of-all-Trades). Damage is the weapon's dice plus the attack's Effect.</p>
     </fieldset>
-    <div class="fields" style="grid-template-columns:1fr 1fr">
-      ${field('Armour', inp(d, 'armour'))}${field('Credits', inp(d, 'credits'))}
+    <fieldset><legend>Armour and damage</legend>
+      <div class="sheet-bar">
+        ${field('Armour', inp(d, 'armour', 'placeholder="e.g. Cloth"'))}
+        ${field('Protection', numInp(d, 'protection', 'min="0" max="40" style="width:60px" title="Taken off each hit"'))}
+        ${field('Damage', inp(d, 'hurt', 'inputmode="numeric" style="width:64px" placeholder="0" title="Damage from a hit, before armour"'))}
+        ${field('Then from', sel(d, 'overflow', [['STR', 'STR'], ['DEX', 'DEX']]))}
+        ${rollBtn('hurt', 'Take it', 'Protection comes off first; the rest comes off END, then STR or DEX')}
+        ${rollBtn('heal', 'Healed', 'Put STR, DEX and END back to their maximums')}
+        ${field('Rads', numInp(d, 'rads', 'min="0" max="2000" style="width:64px" title="Radiation exposure so far"'))}
+      </div>
+      <p class="muted small" style="margin:6px 0 0">Damage comes off END first, then STR or DEX. END at 0 is seriously wounded; END and one other at 0 is unconscious; all three at 0 is dead.</p>
+    </fieldset>
+    <div class="fields" style="grid-template-columns:1fr">
+      ${field('Credits', inp(d, 'credits', 'title="Spent automatically when you buy something in a prop"'))}
     </div>
     ${field('Equipment', area(d, 'equipment'))}
     ${field('Notes', area(d, 'notes', 4))}`;
   },
-  roll(kind, arg, d) {
+  roll(kind, arg, d, refresh) {
     const dice = d.boon === 'boon' ? '3d6kh2' : d.boon === 'bane' ? '3d6kl2' : '2d6';
     const check = { type: 'effect', target: +d.difficulty || 8 };
     const tag = d.boon !== 'none' ? ` (${d.boon})` : '';
+    if (kind === 'hurt') {
+      // Damage is a plain text box: a number box redraws the sheet as it loses focus, swallowing the click on Take it
+      const raw = Math.max(0, Math.round(+d.hurt || 0)), prot = Math.max(0, +d.protection || 0);
+      if (!raw) return { error: 'Put the damage from the hit in the Damage box first' };
+      const amount = Math.max(0, raw - prot);
+      const cur = Object.fromEntries(['STR', 'DEX', 'END'].map((c) => [c, Math.max(0, +d.chars[c].cur || 0)]));
+      const res = TR() ? TR().applyDamage(cur, amount, d.overflow === 'DEX' ? 'DEX' : 'STR') : { current: { ...cur, END: Math.max(0, cur.END - amount) } };
+      for (const c of ['STR', 'DEX', 'END']) d.chars[c].cur = res.current[c];
+      d.hurt = '';
+      refresh?.();
+      return null;
+    }
+    if (kind === 'heal') {
+      for (const c of ['STR', 'DEX', 'END']) d.chars[c].cur = +d.chars[c].max || 0;
+      refresh?.();
+      return null;
+    }
     if (kind === 'char') {
-      return { expr: expr(dice, travDM(d.chars[arg].cur), d.dm), label: `${arg} check${tag}`, meta: { check } };
+      if (arg === 'PSI' && (+d.psi?.cur || 0) <= 0) return { error: 'No PSI points left: rest before using psionics again' };
+      return { expr: expr(dice, travDM(travVal(d, arg)), d.dm), label: `${arg} check${tag}`, meta: { check } };
     }
     if (kind === 'skill') {
       const s = d.skills[arg];
-      return { expr: expr(dice, travDM(d.chars[s.char]?.cur), s.level, d.dm), label: `${s.name || 'Skill'} (${s.char})${tag}`, meta: { check } };
+      if (s.char === 'PSI' && (+d.psi?.cur || 0) <= 0) return { error: 'No PSI points left: rest before using psionics again' };
+      return { expr: expr(dice, travDM(travVal(d, s.char)), s.level, d.dm), label: `${s.name || 'Skill'} (${s.char})${tag}`, meta: { check } };
     }
     if (kind === 'attack') {
       const w = d.weapons[arg];
@@ -129,14 +180,106 @@ const traveller = {
       const ch = exact?.char || (TR() ? TR().defaultCharFor(w.skill) : 'DEX');
       const how = exact || rule.how === 'trained' ? '' : ` (${rule.how})`;
       return {
-        expr: expr(dice, travDM(d.chars[ch]?.cur), lvl, d.dm), label: `${w.name || 'Attack'}${tag}`,
-        meta: { check, note: `${w.skill || 'Unskilled'} ${signed(lvl)}${how}, ${ch}`, flavour: { name: d.name, weapon: w.name || 'weapon', skill: w.skill || '' } },
+        // an attack is always Average 8+; range, cover and aiming are DMs
+        expr: expr(dice, travDM(travVal(d, ch)), lvl, d.dm), label: `${w.name || 'Attack'}${tag}`,
+        meta: { check: { type: 'effect', target: 8 }, note: `${w.skill || 'Unskilled'} ${signed(lvl)}${how}, ${ch}`, flavour: { name: d.name, weapon: w.name || 'weapon', skill: w.skill || '' } },
       };
     }
     if (kind === 'damage') {
       const w = d.weapons[arg];
       return { expr: w.damage || '1d6', label: `${w.name || 'Weapon'} damage`, meta: { note: 'Add the attack\'s Effect to damage' } };
     }
+  },
+};
+
+// A Traveller crew's ship: not a ruleset of its own, a sheet the crew shares (like a Forged in the Dark crew).
+const SHIP_MOUNTS = [['turret', 'Turret'], ['barbette', 'Barbette'], ['bay', 'Bay'], ['fixed', 'Fixed mount'], ['craft', 'Small craft']];
+const travShip = {
+  id: 'travship',
+  name: 'Starship (Traveller)',
+  defaults: () => ({
+    name: 'New Ship', portrait: null, kind: 'Free trader', tons: 200, jump: 1, thrust: 1, power: 60,
+    hull: 80, hullMax: 80, armour: 2, fuel: 41, fuelMax: 41, cargo: 82, staterooms: 10, lowBerths: 20,
+    location: '', credits: 0, mortgage: 0, maintenance: 0, upkeepDue: '',
+    gunnerDM: 0, pilotDM: 0, sensorsDM: 0, dm: 0,
+    weapons: [{ name: 'Pulse laser', mount: 'turret', damage: '2d6', range: 'Long' }],
+    crew: '', manifest: '', systems: '', notes: '',
+  }),
+  rows: { weapons: () => ({ name: '', mount: 'turret', damage: '1d6', range: '' }) },
+  bar: (d) => ({ cur: +d.hull || 0, max: +d.hullMax || 0 }),
+  initMod: (d) => (+d.pilotDM || 0) + (+d.thrust || 0),
+  render(d) {
+    const fuelJump = Math.max(1, Math.round((+d.tons || 0) * 0.1));
+    const lowFuel = (+d.fuel || 0) < fuelJump * Math.max(1, +d.jump || 1);
+    return `
+    <div class="hdr">${portrait(d)}
+      <div class="fields">
+        ${field('Ship name', inp(d, 'name', 'class="name-input"'))}
+        ${field('Type', inp(d, 'kind', 'placeholder="e.g. Free trader, Scout"'))}
+        ${field('Tons', numInp(d, 'tons', 'min="10" max="1000000"'))}
+        ${field('Jump', numInp(d, 'jump', 'min="0" max="9"'))}${field('Thrust', numInp(d, 'thrust', 'min="0" max="12"'))}
+        ${field('Power', numInp(d, 'power', 'min="0"'))}
+        ${field('Where now', inp(d, 'location', 'placeholder="World (hex)"'))}
+      </div>
+    </div>
+    <div class="sheet-bar">
+      ${field('Hull', numInp(d, 'hull', 'min="0" style="width:64px"'))}<span class="muted">/</span>${field('Max', numInp(d, 'hullMax', 'min="0" style="width:64px"'))}
+      ${field('Armour', numInp(d, 'armour', 'min="0" max="30" style="width:52px"'))}
+      ${field('Fuel (tons)', numInp(d, 'fuel', 'min="0" style="width:64px"'))}<span class="muted">/</span>${field('Tank', numInp(d, 'fuelMax', 'min="0" style="width:64px"'))}
+      ${(+d.hull || 0) <= 0 && (+d.hullMax || 0) > 0 ? '<span class="flag bad">Hull breached</span>' : ''}
+      ${lowFuel ? `<span class="flag neutral" title="Each parsec jumped burns about a tenth of the hull's tonnage">Not enough fuel for jump-${esc(+d.jump || 1)}</span>` : ''}
+    </div>
+    <div class="sheet-bar">
+      ${field('Gunner DM', numInp(d, 'gunnerDM', 'style="width:52px" title="Gunner skill + DEX DM of whoever is on the guns"'))}
+      ${field('Pilot DM', numInp(d, 'pilotDM', 'style="width:52px" title="Pilot skill + DEX DM: added to initiative with the Thrust"'))}
+      ${field('Sensors DM', numInp(d, 'sensorsDM', 'style="width:52px" title="Electronics (Sensors) + INT DM, plus the sensors\' own DM"'))}
+      ${field('Extra DM', numInp(d, 'dm', 'style="width:52px"'))}
+      ${rollBtn('sensors', 'Sensors', 'Electronics (Sensors) check, Average 8+')}
+      ${rollBtn('init', 'Initiative', '2D + Pilot DM + Thrust')}
+    </div>
+    <fieldset><legend>Weapons</legend>
+      <div class="list">
+        <div class="li hd" style="grid-template-columns:1fr 96px 70px 70px auto auto 24px"><span>Weapon</span><span>Mount</span><span>Damage</span><span>Range</span><span></span><span></span><span></span></div>
+        ${d.weapons.map((w, i) => `
+        <div class="li" style="grid-template-columns:1fr 96px 70px 70px auto auto 24px">
+          ${inp(d, `weapons.${i}.name`, 'placeholder="Weapon"')}
+          ${sel(d, `weapons.${i}.mount`, SHIP_MOUNTS)}
+          ${inp(d, `weapons.${i}.damage`, 'class="mono" placeholder="2d6"')}
+          ${inp(d, `weapons.${i}.range`, 'placeholder="Range"')}
+          ${rollBtn(`attack:${i}`, 'Fire', '2D + Gunner DM, Average 8+')}${rollBtn(`damage:${i}`, 'Dmg')}
+          <button class="del" data-del="weapons:${i}" title="Remove">✕</button>
+        </div>`).join('')}
+      </div>
+      <button class="add" data-add="weapons">+ Weapon</button>
+      <p class="muted small" style="margin:6px 0 0">Ship damage is the weapon's dice plus the attack's Effect, minus the target's armour, off its Hull.</p>
+    </fieldset>
+    <fieldset><legend>Space and money</legend>
+      <div class="sheet-bar">
+        ${field('Cargo (tons)', numInp(d, 'cargo', 'min="0" style="width:72px"'))}
+        ${field('Staterooms', numInp(d, 'staterooms', 'min="0" style="width:60px"'))}
+        ${field('Low berths', numInp(d, 'lowBerths', 'min="0" style="width:60px"'))}
+        ${field('Ship\'s funds (Cr)', numInp(d, 'credits', 'style="width:110px"'))}
+        ${field('Mortgage / month', numInp(d, 'mortgage', 'min="0" style="width:100px"'))}
+        ${field('Upkeep / month', numInp(d, 'maintenance', 'min="0" style="width:90px"'))}
+        ${field('Next payment', inp(d, 'upkeepDue', 'placeholder="Day-year" style="width:90px"'))}
+      </div>
+    </fieldset>
+    <div class="fields" style="grid-template-columns:1fr 1fr">${field('Crew and passengers', area(d, 'crew', 4, 'Captain, pilot, engineer… and who is in which stateroom'))}${field('Cargo manifest', area(d, 'manifest', 4, 'Tons, what, where it is going, what it is worth'))}</div>
+    ${field('Systems and software', area(d, 'systems', 3, 'Computer, sensors, drones, vehicles carried…'))}
+    ${field('Notes', area(d, 'notes', 3))}`;
+  },
+  roll(kind, arg, d) {
+    const check = { type: 'effect', target: 8 };
+    if (kind === 'attack') {
+      const w = d.weapons[arg];
+      return { expr: expr('2d6', d.gunnerDM, d.dm), label: `${w.name || 'Ship weapon'} (${d.name || 'ship'})`, meta: { check, note: `Gunner DM ${signed(+d.gunnerDM || 0)}` } };
+    }
+    if (kind === 'damage') {
+      const w = d.weapons[arg];
+      return { expr: w.damage || '1d6', label: `${w.name || 'Ship weapon'} damage`, meta: { note: 'Add the attack\'s Effect, then take off the target\'s armour' } };
+    }
+    if (kind === 'sensors') return { expr: expr('2d6', d.sensorsDM, d.dm), label: `Sensors (${d.name || 'ship'})`, meta: { check } };
+    if (kind === 'init') return { expr: expr('2d6', d.pilotDM, d.thrust), label: `Ship initiative (${d.name || 'ship'})` };
   },
 };
 
@@ -820,7 +963,7 @@ cyberpunk.initMod = (d) => +d.stats.REF || 0;
 savage.initMod = () => 0;
 generic.initMod = () => 0;
 
-export const SYSTEMS = { dnd5e, traveller, coc7, tftl, cpr: cyberpunk, swade: savage, generic, ...MORE_SYSTEMS };
+export const SYSTEMS = { dnd5e, traveller, travship: travShip, coc7, tftl, cpr: cyberpunk, swade: savage, generic, ...MORE_SYSTEMS };
 export const systemFor = (id) => SYSTEMS[id] || generic;
 /** A game plugin's sheet (plugins.js builds it from the plugin's description). */
 export function registerSystem(id, sys) { SYSTEMS[id] = sys; }

@@ -3,6 +3,7 @@
 // Drop map images anywhere on the table to make a new scene from each one.
 import { $, esc, store, call, toast, uploadImage, imageSize, uploadZip, isZip } from './util.js';
 import { openGenerator } from './mapgen-ui.js';
+import { openSubsector } from './subsector-ui.js';
 import { serverUrl } from './net.js';
 
 let socket;
@@ -21,6 +22,8 @@ export function initScenes(s) {
     // players: say where they've been taken
     if (!store.isGM && wasActive && wasActive !== sc.active && store.scene?.name) toast(`The GM moved you to ${store.scene.name}`);
   });
+  let ruleset = store.settings?.ruleset;
+  store.on('settings', (st) => { if (st?.ruleset !== ruleset) { ruleset = st?.ruleset; render(); } }); // Traveller's Subsector… button
   store.on('scene', () => { render(); if (!store.isGM && store.scene) $('#scene-name').textContent = store.scene.name || ''; });
 
   const bar = $('#scene-bar');
@@ -108,6 +111,7 @@ function render() {
       <li class="scene-card add">
         <label title="Add maps as new scenes: pictures, or a .zip of them (or drop them onto the table)"><input type="file" id="scene-files-2" accept="image/*,.zip,application/zip" multiple hidden><span>＋</span><small>Add maps</small></label>
         <button data-act="generate" class="blank" title="Make a battlemap: 1920s (manor, speakeasy, asylum, library, church, town, graveyard, woods, docks) or cyberpunk (office, bar, café, server room, jail, street, badlands, hot zone)">Generate…</button>
+        ${store.settings?.ruleset === 'traveller' ? '<button data-act="subsector" class="blank" title="Make a Traveller subsector: a hex map of star systems with their UWPs, bases, trade codes and routes">Subsector…</button>' : ''}
         <button data-act="blank" class="blank" title="A scene with no map yet">Blank scene</button>
       </li>`;
     $('#scene-files-2').onchange = (e) => { addScenesFromFiles([...e.target.files]); e.target.value = ''; };
@@ -155,6 +159,8 @@ function wireCards(list) {
     };
   }
   list.querySelector('[data-act="generate"]').onclick = () => openGenerator();
+  const sub = list.querySelector('[data-act="subsector"]');
+  if (sub) sub.onclick = () => openSubsector();
   list.querySelector('[data-act="blank"]').onclick = () => call(socket, 'scene:create', { name: `Scene ${scenes.list.length + 1}` }).catch(err);
 }
 

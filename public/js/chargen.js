@@ -288,7 +288,7 @@ function traveller(base, rnd) {
   const log = [];
   const rolls = TRAV_CHARS.map(() => roll(rnd, 2, 6));
   TRAV_CHARS.forEach((c, i) => { const v = sum(rolls[i]); d.chars[c] = { max: v, cur: v }; });
-  const hexd = (v) => '0123456789ABCDEFG'[v] ?? '?';
+  const hexd = (v) => '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'[v] ?? '?';
   log.push(`2d6 each: ${TRAV_CHARS.map((c, i) => `${c} ${sum(rolls[i])}`).join(' · ')} → UPP ${TRAV_CHARS.map((c) => hexd(d.chars[c].max)).join('')}`);
   const [career, skills, weapon] = pick(rnd, TRAV_CAREERS);
   const terms = rnd(4);
@@ -299,8 +299,11 @@ function traveller(base, rnd) {
   const lv = Object.fromEntries(skills.map((s) => [s, 0]));
   spread(rnd, skills, terms + 2, { cap: (s) => lv[s] >= 3, step: (s) => { lv[s]++; } });
   d.skills = skills.map((name) => ({ name, level: lv[name], char: TRAV_CHAR_OF(name) }));
+  // now and then a veteran picks up a bit of everything
+  if (terms >= 3 && rnd(3) === 1) d.skills.push({ name: 'Jack-of-all-Trades', level: 1, char: 'EDU' });
   d.weapons = [weapon];
-  d.armour = pick(rnd, ['Mesh (+2)', 'Cloth (+5)', 'Flak jacket (+3)', 'None']);
+  const [armour, protection] = pick(rnd, [['Mesh', 2], ['Cloth', 5], ['Flak jacket', 3], ['', 0]]);
+  d.armour = armour; d.protection = protection;
   d.credits = `Cr${sum(roll(rnd, terms, 6)) * 1000}`;
   d.equipment = 'Commdot, hand computer, travel bag, rations for a week';
   d.notes = `Hook: ${pick(rnd, TRAV_HOOKS)}.`;
@@ -603,7 +606,34 @@ function fitdcrew(base, rnd) {
   return { data: d, log: [`${d.name}: ${d.type}, ${d.reputation}`] };
 }
 
-export const GENERATORS = { dnd5e, coc7, traveller, tftl, cpr: cyberpunk, swade: savage, generic, fate, yze: yzeGen, '2d20': twod20, fitd, fitdcrew, lasers, honeyheist, risus };
+// A Traveller crew's ship: a few common kinds of hull, with our own names
+const SHIP_KINDS = [
+  { kind: 'Free trader', tons: 200, jump: 1, thrust: 1, power: 60, hull: 80, armour: 2, fuel: 41, cargo: 82, staterooms: 10, lowBerths: 20, weapons: [['Pulse laser', 'turret', '2d6', 'Long']] },
+  { kind: 'Far trader', tons: 200, jump: 2, thrust: 1, power: 75, hull: 80, armour: 2, fuel: 61, cargo: 64, staterooms: 10, lowBerths: 6, weapons: [['Beam laser', 'turret', '1d6', 'Medium']] },
+  { kind: 'Scout', tons: 100, jump: 2, thrust: 2, power: 60, hull: 40, armour: 4, fuel: 23, cargo: 12, staterooms: 4, lowBerths: 0, weapons: [['Pulse laser', 'turret', '2d6', 'Long']] },
+  { kind: 'Yacht', tons: 200, jump: 1, thrust: 1, power: 75, hull: 80, armour: 0, fuel: 32, cargo: 22, staterooms: 13, lowBerths: 0, weapons: [] },
+  { kind: 'Patrol corvette', tons: 400, jump: 3, thrust: 4, power: 300, hull: 176, armour: 6, fuel: 136, cargo: 32, staterooms: 18, lowBerths: 0, weapons: [['Missile rack', 'turret', '4d6', 'Special'], ['Beam laser', 'turret', '1d6', 'Medium'], ['Particle beam', 'barbette', '4d6', 'Very long']] },
+  { kind: 'Mercenary cruiser', tons: 800, jump: 3, thrust: 3, power: 520, hull: 352, armour: 4, fuel: 260, cargo: 90, staterooms: 25, lowBerths: 4, weapons: [['Missile rack', 'turret', '4d6', 'Special'], ['Missile rack', 'turret', '4d6', 'Special'], ['Pulse laser', 'turret', '2d6', 'Long'], ['Sandcaster', 'turret', 'special', 'Close']] },
+];
+const SHIP_NAMES = ['Wandering Coin', 'Sixth Lantern', 'Hesper\'s Luck', 'Quiet Margin', 'Brass Tortoise', 'Long Odds', 'Second Dawn', 'Salt and Static',
+  'Kestrel Lament', 'Unpaid Debt', 'Far Ember', 'Little Comet', 'Patience', 'The Old Question', 'Velvet Anchor', 'Fortunate Drift'];
+function travship(base, rnd) {
+  const d = structuredClone(base);
+  const k = pick(rnd, SHIP_KINDS);
+  Object.assign(d, { kind: k.kind, tons: k.tons, jump: k.jump, thrust: k.thrust, power: k.power, hull: k.hull, hullMax: k.hull, armour: k.armour,
+    fuel: k.fuel, fuelMax: k.fuel, cargo: k.cargo, staterooms: k.staterooms, lowBerths: k.lowBerths });
+  d.name = pick(rnd, SHIP_NAMES);
+  d.weapons = k.weapons.map(([name, mount, damage, range]) => ({ name, mount, damage, range }));
+  // a rough price of Cr185,000 a ton: bought on credit, the bank wants 1/240th of it a month; upkeep is 0.1% a month
+  const price = k.tons * 185000;
+  d.mortgage = k.kind === 'Scout' ? 0 : Math.round(price / 240 / 100) * 100;
+  d.maintenance = Math.round(price / 1000 / 100) * 100;
+  d.credits = sum(roll(rnd, 2, 6)) * 5000;
+  d.notes = k.kind === 'Scout' ? 'On detached duty: the service can call it back.' : '';
+  return { data: d, log: [`${d.name}: ${k.kind}, ${k.tons} tons, jump-${k.jump}, thrust ${k.thrust}`, `Hull ${k.hull}, armour ${k.armour} · ${k.cargo} tons of cargo · ${k.weapons.length} weapon${k.weapons.length === 1 ? '' : 's'}`] };
+}
+
+export const GENERATORS = { dnd5e, coc7, traveller, travship, tftl, cpr: cyberpunk, swade: savage, generic, fate, yze: yzeGen, '2d20': twod20, fitd, fitdcrew, lasers, honeyheist, risus };
 
 export function generate(system, blank, rnd = cryptoRnd) {
   const gen = GENERATORS[system] || generic;

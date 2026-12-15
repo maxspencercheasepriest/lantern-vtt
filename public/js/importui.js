@@ -59,8 +59,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 function send(file) {
   if (!file) return;
   if (!store.isGM) return toast('Only the GM can import a campaign', true);
-  if (/\.(lantern|zip)$/i.test(file.name)) return uploadModule(file);
-  if (!/\.json$/i.test(file.name)) return toast('Choose a .lantern file, or the .lantern.json file the Roll20 extension saved', true);
+  if (/\.lantern$/i.test(file.name)) return uploadModule(file);
+  if (!/\.(json|zip)$/i.test(file.name)) return toast('Choose a .lantern file, or the Roll20 add-on\'s .lantern.json (or a zip with it inside)', true);
   // characters are built for the campaign's game, so settle that first
   if (!store.settings?.ruleset) return askGame(file);
   upload(file);
@@ -86,6 +86,8 @@ function upload(file) {
   xhr.onload = () => {
     let j = {};
     try { j = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+    // a zip that isn't a Roll20 export is a Lantern module
+    if (xhr.status === 400 && j.notRoll20 && /\.zip$/i.test(file.name)) return uploadModule(file);
     if (xhr.status !== 200) {
       setStatus(`<span class="bad">${esc(j.error || `Import failed (${xhr.status})`)}</span>`);
       return;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildCampaign, htmlToText, imageUrls, biggestImage, usableImage, downloadImages, ROLL20_SQUARE } from '../importer.js';
+import { buildCampaign, htmlToText, imageUrls, biggestImage, usableImage, downloadImages, ROLL20_SQUARE, readRoll20File } from '../importer.js';
 
 const S = ROLL20_SQUARE; // 70
 
@@ -232,4 +232,16 @@ test('downloading pictures keeps the good ones and reports the rest', async () =
     assert.ok(fs.existsSync(path.join(dir, path.basename(saved))));
   }
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the export is read as a plain file or from inside a zip; anything else is refused', async () => {
+  const { zipSync, strToU8 } = await import('fflate');
+  const data = { format: 'lantern-roll20', version: 1, campaign: { name: 'T' }, pages: [], characters: [], handouts: [] };
+  const json = strToU8(JSON.stringify(data));
+  assert.equal(readRoll20File(Buffer.from(json)).campaign.name, 'T');
+  const zip = zipSync({ 'export/notes.json': strToU8('{"a":1}'), 'export/traveller.lantern.json': json, '__MACOSX/export/._traveller.lantern.json': strToU8('junk') });
+  assert.equal(readRoll20File(Buffer.from(zip)).campaign.name, 'T');
+  assert.equal(readRoll20File(Buffer.from(zipSync({ 'a.json': strToU8('{"format":"other"}') }))), null);
+  assert.equal(readRoll20File(Buffer.from('not json')), null);
+  assert.equal(readRoll20File(Buffer.alloc(0)), null);
 });

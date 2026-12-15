@@ -10,6 +10,32 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unzipSync } from 'fflate';
+
+/**
+ * The Roll20 export as uploaded: the add-on's .lantern.json, or a zip with it
+ * inside (any folder). Returns the parsed export, or null if it isn't one.
+ */
+export function readRoll20File(buf) {
+  if (!buf || !buf.length) return null;
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const parse = (b) => {
+    try {
+      const data = JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
+      return data?.format === 'lantern-roll20' ? data : null;
+    } catch { return null; }
+  };
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // "PK": a zip
+    let files;
+    try {
+      files = unzipSync(bytes, { filter: (f) => /\.json$/i.test(f.name) && !/(^|\/)(__MACOSX|\.)/.test(f.name) && f.originalSize < 300 * 1024 * 1024 });
+    } catch { return null; }
+    const names = Object.keys(files).sort((a, b) => (/\.lantern\.json$/i.test(b) - /\.lantern\.json$/i.test(a)));
+    for (const n of names) { const d = parse(files[n]); if (d) return d; }
+    return null;
+  }
+  return parse(bytes);
+}
 
 export const ROLL20_SQUARE = 70; // Roll20 draws one square as 70 pixels, always
 

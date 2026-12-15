@@ -5,6 +5,7 @@ import { roll } from './rolls.js';
 import { earnsTick, skillRow } from '/shared/coc.js';
 import { generate, CHOICES } from './chargen.js';
 import { openLifePath } from './lifepath-ui.js';
+import { fillMissing } from '../../shared/npcsheet.js';
 
 let socket;
 const drafts = new Map();  // sheetId -> working copy of data while editing
@@ -180,7 +181,12 @@ export function openSheet(id) {
 }
 
 function draftFor(id) {
-  if (!drafts.has(id)) drafts.set(id, structuredClone(sheetById(id).data));
+  if (!drafts.has(id)) {
+    const sheet = sheetById(id);
+    let data = structuredClone(sheet.data);
+    try { data = fillMissing(systemFor(sheet.system).defaults({ setting: store.settings?.setting }), data); } catch { /* keep it as it is */ }
+    drafts.set(id, data);
+  }
   return drafts.get(id);
 }
 
@@ -220,6 +226,13 @@ function settingFields(system, d) {
   return `<fieldset><legend>${esc(set.name)}</legend><div class="fields" style="grid-template-columns:1fr 1fr">${set.fields.map(one).join('')}</div></fieldset>`;
 }
 
+function safeRender(sys, data) {
+  try { return sys.render(data); } catch (e) {
+    console.error('sheet render', e);
+    return `<p class="muted">This sheet couldn't be drawn (${esc(e.message || String(e))}). Its notes are below; try a new sheet and copy them across.</p><textarea data-bind="notes" rows="16" style="width:100%">${esc(data.notes || '')}</textarea>`;
+  }
+}
+
 function renderSheet(id) {
   const w = getWindow(`sheet:${id}`);
   const sheet = sheetById(id);
@@ -232,7 +245,7 @@ function renderSheet(id) {
   w.setTitle(`${data.name || 'Unnamed'} — ${sys.name}`);
   w.body.innerHTML = `
     <div class="sheet ${editable ? '' : 'readonly'}">
-      ${sys.render(data)}
+      ${safeRender(sys, data)}
       ${settingFields(sheet.system, data)}
       <div class="sheet-bar">
         ${store.isGM ? `<label class="f">Owner <select data-meta="owner"><option value="">GM only</option>${owners.map((o) => `<option ${o === sheet.owner ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>` : `<span>Owner: <b>${esc(sheet.owner || 'GM')}</b></span>`}

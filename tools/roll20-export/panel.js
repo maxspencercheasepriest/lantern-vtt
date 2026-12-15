@@ -38,17 +38,23 @@
     window.postMessage({ source: `${TAG}-panel`, type: 'export' }, '*');
   });
 
-  function save(data) {
+  async function save(data) {
     const name = String(data.campaign?.name || 'roll20')
       .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'roll20';
-    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const filename = `${name}.lantern.json`;
+    const text = JSON.stringify(data);
+    // Chrome's downloads API first: it always saves a named file
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'lantern-save', filename, text });
+      if (r?.ok) return filename;
+    } catch { /* an older install without the background page: fall back */ }
+    // A link that isn't in the page, so Roll20's click handlers never see it
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${name}.lantern.json`;
-    document.body.append(a);
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+    a.download = filename;
     a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    return filename;
   }
 
   window.addEventListener('message', (e) => {
@@ -61,9 +67,10 @@
     if (d.type === 'done') {
       btn.disabled = false;
       const n = d.data;
-      save(n);
       const counts = `${n.pages.length} maps, ${n.characters.length} characters, ${n.handouts.length} handouts`;
-      show(`Saved. ${counts}. Import it in Lantern under Library → Import.${n.diagnostics.length ? ` Note: ${n.diagnostics.join('; ')}.` : ''}`);
+      const notes = n.diagnostics.length ? ` Note: ${n.diagnostics.join('; ')}.` : '';
+      save(n).then((file) => show(`Saved ${file} to your Downloads folder: ${counts}. Import it in Lantern under Library → Import.${notes}`))
+        .catch((err) => show(`Couldn't save the file: ${err?.message || err}`));
     }
   });
 })();

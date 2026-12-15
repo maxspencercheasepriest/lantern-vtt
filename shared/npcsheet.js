@@ -97,3 +97,17 @@ export function rollHitDice(hd, roll) {
   for (let i = 0; i < +m[1]; i++) t += roll(+m[2]);
   return Math.max(1, t);
 }
+
+// Fill in anything a sheet is missing from its system's blank sheet, so a sheet
+// that arrived with only part of its data (a Roll20 import, an old save) still
+// draws instead of coming up as an empty window.
+const plainObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+export function fillMissing(blank, data) {
+  const out = plainObj(data) ? { ...data } : {};
+  for (const [k, v] of Object.entries(blank || {})) {
+    if (out[k] === undefined) out[k] = structuredClone(v);
+    else if (plainObj(v) && plainObj(out[k])) out[k] = fillMissing(v, out[k]);
+  }
+  return out;
+}
+

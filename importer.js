@@ -49,6 +49,10 @@ ENTITIES.nbsp = ' ';
 export function htmlToText(html) {
   let s = String(html || '');
   if (!s) return '';
+  // Roll20 keeps bios and notes URL-encoded ("%3Cp%3EDuring%20…")
+  if (!/[<\s]/.test(s.slice(0, 200)) && /%[0-9A-F]{2}/i.test(s)) {
+    try { s = decodeURIComponent(s); } catch { /* leave it */ }
+  }
   s = s.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '');
   s = s.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, inner) => `\n\n${'#'.repeat(Math.min(3, +n))} ${inner.trim()}\n\n`);
   s = s.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner) => `\n- ${inner.trim()}`);
@@ -149,11 +153,16 @@ export function imageUrls(data) {
   const out = new Set();
   for (const p of data.pages || []) {
     for (const g of p.graphics || []) if (usableImage(g.imgsrc)) out.add(biggestImage(g.imgsrc));
+    if (needsThumb(p)) { out.add(biggestImage(p.thumbnail)); out.add(p.thumbnail); }
   }
   for (const c of data.characters || []) if (usableImage(c.avatar)) out.add(biggestImage(c.avatar));
   for (const h of data.handouts || []) if (usableImage(h.avatar)) out.add(biggestImage(h.avatar));
   return [...out];
 }
+
+// A page whose pictures didn't come across (Roll20 hadn't loaded it) still has
+// its small preview picture, which beats an empty map.
+const needsThumb = (p) => usableImage(p.thumbnail) && !(p.graphics || []).some((g) => g && g.layer === 'map' && usableImage(g.imgsrc));
 
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 
@@ -206,6 +215,11 @@ function buildScene(page, images, warn) {
     const biggest = mapLayer.reduce((a, b) => (num(a.width) * num(a.height) >= num(b.width) * num(b.height) ? a : b));
     background = images.get(biggestImage(biggest.imgsrc)) || null;
     if (background) mapLayer.splice(mapLayer.indexOf(biggest), 1);
+  }
+  let fromPreview = false;
+  if (!background && needsThumb(page)) {
+    background = images.get(biggestImage(page.thumbnail)) || images.get(page.thumbnail) || null;
+    fromPreview = !!background;
   }
 
   const tokens = [];
@@ -276,6 +290,7 @@ function buildScene(page, images, warn) {
     tokens,
     walls,
     fogMode: page.dynamicLighting ? 'sight' : 'off',
+    _fromPreview: fromPreview,
   };
 }
 
@@ -290,6 +305,9 @@ export function buildCampaign(data, { images = new Map(), system = 'generic', ow
 
   const scenes = (data.pages || []).slice(0, 200).map((p) => buildScene(p, images, warn));
   if ((data.pages || []).length > 200) warn('only the first 200 maps were imported');
+  const previews = scenes.filter((s) => s._fromPreview).length;
+  for (const s of scenes) delete s._fromPreview;
+  if (previews) warn(`${previews} map${previews === 1 ? '' : 's'} came without ${previews === 1 ? 'its' : 'their'} picture, tokens and walls (Roll20 hadn't loaded ${previews === 1 ? 'that page' : 'those pages'}), so Roll20's preview picture of the page is used instead. Export again with the latest add-on for the real thing`);
 
   const sheets = [];
   const sheetByCharId = new Map();

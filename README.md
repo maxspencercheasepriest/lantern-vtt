@@ -674,6 +674,14 @@ Cyberpunk maps also come with **security**, which only you see on the table: cam
 
 The console's devices have NETDECK control nodes called **DOORS**, **CAMERAS**, **DEFENCES** and **ALARM**. Put Control nodes with those names in a NETDECK run, and seizing one flips every system of that kind, on the console and on the map. Or let the netrunner work the console directly after a successful roll.
 
+### Traveller subsectors
+
+In a Traveller campaign the scene bar also has **Subsector…**. It makes the star map Traveller games are played on: an 8 × 10 hex grid of star systems, each world with its **UWP** (starport, size, atmosphere, water, population, government, law and tech level), bases, gas giants, trade codes, amber and red travel zones, and trade routes between the good starports. Pick how crowded space is (**Rift**, **Sparse**, **Standard** or **Dense**), press **↻ Another one** until you like it, click any hex to read its world in plain words, name it and **Make the scene**.
+
+You also get GM notes in **Notes ▸ Subsectors**: an overview table of every world, and a note per world with its UWP spelled out, now and then something odd about it, and the worlds within two jumps (all linked). Pirate havens only show on your preview and notes unless you tick the box. On the scene one grid square is about a parsec, so the ruler reads in parsecs. The worlds and their names are rolled fresh by Lantern; the rules page **Worlds and the UWP** explains the codes for players.
+
+**A real subsector instead:** type a sector (the list fills in as you type, e.g. *Spinward Marches*), pick its subsector letter (A–P) and press **Load from Traveller Map**. Your browser asks [Traveller Map](https://travellermap.com), the fan-run atlas of the official Traveller setting, for that subsector's worlds there and then; nothing from it comes with Lantern. They're drawn in Lantern's own style, with the same world viewer and notes (plus each world's allegiance and the map's remarks), and the trade routes are Lantern's own guess. Traveller Map is a free, non-commercial fan site: please don't hammer it.
+
 ### Drawing
 
 The **Draw** tool (D), for everyone:
@@ -820,6 +828,7 @@ Every theme has **dice to match**. When the game has a theme, the Dice tab offer
 | D&D 5e | 4d6 drop lowest ×6, with the best scores in the class's key abilities. Random SRD race, class and background, with level-1 HP, AC, saves, skills, attacks, spells and slots filled in. |
 | Call of Cthulhu | 3d6×5 and (2d6+6)×5 characteristics, Luck, one EDU improvement check. A random occupation with EDU×4 occupation points and INT×2 interest points spread over its skills, plus a backstory. |
 | Traveller | 2d6 characteristics (UPP), a career of 1–4 terms with matching age, skills, weapon and credits. |
+| Starship (Traveller) | One of six kinds of ship (free trader, far trader, scout, yacht, patrol corvette, mercenary cruiser) with its hull, fuel, cargo, weapons, a mortgage and upkeep, and a name. |
 | Tales from the Loop | Age 10–15, attribute points equal to age, Luck = 15 − age, 10 skill points weighted to the Type's key skills, plus an iconic item, Drive, Problem, Pride and Anchor. |
 | Cyberpunk RED | 62 stat points (each 2–8) leaning on the role's stats, a role and role ability, extra skill levels, HP, Humanity and a weapon. |
 | Savage Worlds | 5 attribute steps and 12 skill points (2 per step above the linked attribute), a concept, two Edges and one Major plus two Minor Hindrances. |
@@ -851,8 +860,11 @@ Occupations, careers, names and hooks come from short lists written for Lantern,
   - Characteristic DMs come from the current values, so damage lowers them.
   - Difficulty is shown as Effect on every roll.
   - Boon and Bane options.
-  - Attacks use the linked skill (−3 if unskilled).
+  - Attacks use the linked skill (−3 if unskilled, less Jack-of-all-Trades) and are always against 8+.
+  - **Take it** applies a hit: armour's Protection first, then END, then STR or DEX; the header shows Wounded, Seriously wounded, Unconscious or Dead. **Healed** resets them. Rads are tracked too.
+  - An optional **PSI** score: talents set to PSI roll with it, and stop at 0 points.
   - Token health bar shows STR + DEX + END.
+  - A **Starship** sheet for the crew's ship: hull, armour, fuel (with a warning when there isn't enough to jump), cargo, staterooms, funds, mortgage and upkeep, and weapons that fire at 8+ with the gunner's DM, plus sensors and ship initiative.
 - **Cyberpunk RED**
   - Skill base is shown as STAT + level.
   - Rolls use crit/fumble d10s.

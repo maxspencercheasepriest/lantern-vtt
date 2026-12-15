@@ -59,7 +59,50 @@ Your referee may run reactions, cover, autofire and range bands — check your c
 - A successful power costs its PSI cost. A failed attempt costs 1 point.
 - Spending more PSI than you have turns the excess into damage.
 - Reaching further usually costs extra PSI.
-- PSI comes back with rest.` },
+- PSI comes back with rest.
+
+On a Lantern sheet, give the character a **PSI** maximum above 0 and the PSI box appears; set a talent's characteristic to PSI and it rolls with the PSI DM. Lower *current* PSI by hand as points are spent.` },
+    { id: 'damage', name: 'Armour and damage on the sheet', text: `Put the hit's damage in the sheet's **Damage** box and press **Take it**:
+
+1. The armour's **Protection** comes off first.
+2. The rest comes off **END**.
+3. When END is gone, it comes off **STR** or **DEX** (pick which in *Then from*), then the other.
+
+The sheet's header shows *Wounded*, *Seriously wounded*, *Unconscious* or *Dead* as it happens. **Healed** puts STR, DEX and END back to their maximums once the referee says so.
+
+**Rads** keeps a running total of radiation exposure.` },
+    { id: 'worlds', name: 'Worlds and the UWP', text: `Every world has a **Universal World Profile**: a starport letter, six digits and a tech level, e.g. \`B567A86-C\`. Digits above 9 are letters (A = 10, B = 11…; I and O are skipped).
+
+| Place | Means | Range |
+|---|---|---|
+| 1 | Starport | A excellent … E frontier, X none |
+| 2 | Size | 0 asteroid belt … A (about 16,000 km) |
+| 3 | Atmosphere | 0 vacuum … 6 standard … F unusual |
+| 4 | Hydrographics | each digit is 10% of the surface under water |
+| 5 | Population | each digit is ten times more people |
+| 6 | Government | 0 none … F totalitarian |
+| 7 | Law level | 0 no law … 9+ very strict |
+| after the dash | Tech level | 0 stone age … F and up, high stellar |
+
+**Starports:** A and B sell refined fuel and do full repairs; C and D only unrefined fuel; E is a landing field; X is nothing at all.
+
+**Bases:** naval (★), scout (▲); a pirate haven is something the referee knows about. A **gas giant** in the system lets a ship skim fuel for free.
+
+**Travel zones:** amber means take care; red means travel there is forbidden.
+
+**Trade codes** sum a world up: Ag agricultural, As asteroid belt, Ba barren, De desert, Fl fluid oceans, Ga garden, Hi high population, Ht high tech, Ic ice-capped, In industrial, Lo low population, Lt low tech, Na non-agricultural, Ni non-industrial, Po poor, Ri rich, Va vacuum, Wa water world.
+
+The referee can make a whole subsector with **Scene bar → Subsector…**: a hex map of star systems, with a note for each world.` },
+    { id: 'jump', name: 'Starships and jump', text: `A **jump** takes a ship as many parsecs (hexes) as its jump rating, and always takes about **a week**, however far it goes.
+
+- Each jump burns fuel of about **a tenth of the hull's tonnage per parsec**.
+- **Refined fuel** comes from A and B starports. Unrefined fuel (C and D ports, or skimmed from a gas giant or water) risks a misjump.
+- Ships must be far enough from a world (100 diameters) before jumping.
+- A **jump-1** ship can only go one hex at a time: empty hexes are walls unless there is somewhere to refuel.
+
+**Ship combat** uses the same 2D + DM rolls: gunners attack at 8+, damage is the weapon's dice plus the Effect, less the target's armour, off its Hull. Initiative is 2D + the pilot's DM + the ship's Thrust.
+
+Lantern has a **Starship** sheet for the crew's ship: hull, armour, fuel, cargo, mortgage, weapons and rolls.` },
   ],
 
   coc7: [
@@ -382,7 +425,7 @@ For the full setting, add your rulebook PDF to the Library.` },
 export const RULESET_INFO = {
   generic: { name: 'Generic', blurb: 'Any game — free-form sheets and named rolls.' },
   dnd5e: { name: 'D&D 5e (SRD)', blurb: 'Fifth edition with the full SRD 5.1 built in: monsters, spells, conditions, items and rules.' },
-  traveller: { name: 'Traveller', blurb: '2D task checks with Effect, boon/bane, psionics — Mongoose 2e style.' },
+  traveller: { name: 'Traveller', blurb: '2D task checks with Effect, boon/bane, psionics, worlds and starships — Mongoose 2e style.' },
   coc7: { name: 'Call of Cthulhu 7e', blurb: 'Percentile skills with success levels, bonus/penalty dice, pushing and Sanity.' },
   tftl: { name: 'Tales from the Loop', blurb: 'Year Zero dice pools, Conditions, pushing and Trouble.' },
   cpr: { name: 'Cyberpunk RED', blurb: 'd10 + STAT + skill against DV, crits and fumbles, critical injuries.' },

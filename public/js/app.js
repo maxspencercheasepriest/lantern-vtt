@@ -32,6 +32,7 @@ import { THEMES, themeBackdrop } from './themes.js';
 import { openCardDesigner, cardDesignerSheets } from './carddesigner.js';
 import { initThumb } from './thumb.js';
 import { initMapgen } from './mapgen-ui.js';
+import { initSubsector } from './subsector-ui.js';
 import { initPools } from './pools.js';
 import { initClocks, addClock } from './clocks.js';
 
@@ -511,6 +512,7 @@ initDice3d(socket);
 initMyDice(socket);
 initThumb(socket);
 initMapgen(socket);
+initSubsector(socket);
 initPools(socket);
 initClocks(socket);
 $('#add-clock')?.addEventListener('click', addClock);

@@ -6,12 +6,13 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const PIC = /^\/uploads\/[a-f0-9]{16,40}\.(png|jpe?g|webp|gif)$/;
 const text = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const num = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+const EHEX = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const val = (v) => (v == null || v === '' ? '—' : String(v));
 
 export const CARD_LAYOUTS = { classic: 'Classic (picture on top)', full: 'Full picture', framed: 'Framed portrait' };
 /** Game plugins' card facts by ruleset id (the browser's plugins.js fills this in). */
 export const CARD_PLUGINS = {};
-export const CARD_SYSTEM_NAMES = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', tftl: 'Tales from the Loop', fate: 'Fate', yze: 'Year Zero', '2d20': '2d20', fitd: 'Forged in the Dark', fitdcrew: 'Forged in the Dark', lasers: 'Lasers & Feelings', honeyheist: 'Honey Heist', risus: 'Risus', generic: '' };
+export const CARD_SYSTEM_NAMES = { dnd5e: 'D&D 5e', coc7: 'Call of Cthulhu', traveller: 'Traveller', travship: 'Traveller', cpr: 'Cyberpunk RED', swade: 'Savage Worlds', tftl: 'Tales from the Loop', fate: 'Fate', yze: 'Year Zero', '2d20': '2d20', fitd: 'Forged in the Dark', fitdcrew: 'Forged in the Dark', lasers: 'Lasers & Feelings', honeyheist: 'Honey Heist', risus: 'Risus', generic: '' };
 
 /**
  * What goes on a character's card, from their sheet: { name, subtitle, stats: [[label, value]] (up to 10), extras:
@@ -30,7 +31,14 @@ export function cardFacts(system, d = {}) {
         stats: pick(d.chars, ['STR', 'CON', 'SIZ', 'DEX', 'APP', 'INT', 'POW', 'EDU']), extras: [['HP', val(d.hp)], ['Sanity', val(d.san)], ['Luck', val(d.luck)], ['MP', val(d.mp)]] };
     case 'traveller':
       return { name, subtitle: text([d.species, d.career, d.age ? `age ${d.age}` : ''].filter(Boolean).join(' · '), 60),
-        stats: pick(d.chars, ['STR', 'DEX', 'END', 'INT', 'EDU', 'SOC'], (c) => c?.cur ?? c?.max), extras: [] };
+        stats: [...pick(d.chars, ['STR', 'DEX', 'END', 'INT', 'EDU', 'SOC'], (c) => c?.cur ?? c?.max), ...(+d.psi?.max > 0 ? [['PSI', val(d.psi.cur ?? d.psi.max)]] : [])],
+        extras: [['UPP', ['STR', 'DEX', 'END', 'INT', 'EDU', 'SOC'].map((k) => EHEX[Math.max(0, Math.min(33, +d.chars?.[k]?.max || 0))]).join('')],
+          ...(d.armour || +d.protection ? [['Armour', text(`${d.armour || ''}${+d.protection ? ` +${+d.protection}` : ''}`, 24)]] : []),
+          ...(d.credits ? [['Credits', text(d.credits, 16)]] : [])] };
+    case 'travship':
+      return { name, subtitle: text([d.kind, d.tons ? `${d.tons} tons` : ''].filter(Boolean).join(' · '), 60),
+        stats: [['Jump', val(d.jump)], ['Thrust', val(d.thrust)], ['Hull', `${val(d.hull)}/${val(d.hullMax)}`], ['Armour', val(d.armour)], ['Cargo', val(d.cargo)]],
+        extras: [['Weapons', String((d.weapons || []).length)], ...(d.location ? [['Where', text(d.location, 24)]] : [])] };
     case 'cpr':
       return { name: text(d.handle, 40) || name, subtitle: text([d.handle ? name : '', d.role, d.roleRank ? `rank ${d.roleRank}` : ''].filter(Boolean).join(' · '), 60),
         stats: pick(d.stats, ['INT', 'REF', 'DEX', 'TECH', 'COOL', 'WILL', 'LUCK', 'MOVE', 'BODY', 'EMP']), extras: [['HP', `${val(d.hp)}/${val(d.hpMax)}`], ['Humanity', val(d.humanity)]] };

@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { Server } from 'socket.io';
 import multer from 'multer';
 import { onChromeOS, chromeosHostingText } from './shared/chromeos.js';
-import { imageUrls, downloadImages, buildCampaign } from './importer.js';
+import { imageUrls, downloadImages, buildCampaign, readRoll20File } from './importer.js';
 import { zipSync, unzipSync } from 'fflate';
 import { tidyNames, imageKind } from './shared/picnames.js';
 import { rollExpression, sanitizeResult, pushPool } from './shared/dice.js';
@@ -1448,16 +1448,22 @@ export function startServer(opts = {}) {
   }, importUpload.single('file'), async (req, res) => {
     const t = tokenInfo(req);
     const room = getRoom(t.room);
-    const toGM = (event, payload) => { for (const so of room.sockets) if (so.data.isGM) so.emit(event, payload); };
     if (importing.has(room.id)) return res.status(409).json({ error: 'An import is already running' });
 
-    let data;
-    try { data = JSON.parse(req.file.buffer.toString('utf8')); } catch { return res.status(400).json({ error: "That file isn't readable JSON" }); }
-    if (data?.format !== 'lantern-roll20') return res.status(400).json({ error: 'Choose the .lantern.json file the Roll20 extension saved' });
-
-    importing.add(room.id);
+    const data = readRoll20File(req.file?.buffer);
+    if (!data) return res.status(400).json({ error: 'Choose the .lantern.json file the Roll20 add-on saved, or a zip with it inside', notRoll20: true });
     res.json({ ok: true, pages: (data.pages || []).length, characters: (data.characters || []).length, handouts: (data.handouts || []).length });
+    importRoll20(room, data).catch(() => {});
+  });
 
+  /**
+   * Bring a Roll20 export into a game: pictures fetched from Roll20, then scenes, sheets and notes added.
+   * Progress goes to the GM's sockets (`import:*`). Also on `core`, so Lantern Plus can start a new game from one.
+   */
+  async function importRoll20(room, data) {
+    const toGM = (event, payload) => { for (const so of room.sockets) if (so.data.isGM) so.emit(event, payload); };
+    if (importing.has(room.id)) throw new Error('An import is already running');
+    importing.add(room.id);
     try {
       const urls = imageUrls(data);
       toGM('import:progress', { stage: 'images', done: 0, total: urls.length });
@@ -1470,6 +1476,9 @@ export function startServer(opts = {}) {
       if (room.scenes.length + built.scenes.length > MAX_SCENES) throw new Error(`That would be more than ${MAX_SCENES} scenes`);
       if (room.notes.length + built.notes.length > 2000) throw new Error('That would be more than 2000 notes');
 
+      // a brand-new game's single empty scene makes way for the imported ones
+      const empty = (sc) => !sc.map?.image && !sc.tokens?.length && !sc.drawings?.length && !sc.walls?.length;
+      const blank = room.scenes.length === 1 && empty(room.scenes[0]) && !room.notes.length && built.scenes.length;
       for (const sc of built.scenes) {
         const scene = normaliseScene({ ...sc, id: uid(), fog: { ...freshFog(), mode: sc.fogMode } });
         delete scene.fogMode;
@@ -1477,6 +1486,8 @@ export function startServer(opts = {}) {
         scene.walls = scene.walls.map((w) => ({ ...w, id: uid() }));
         room.scenes.push(scene);
       }
+      if (blank) room.scenes.shift();
+      if (!sceneById(room, room.activeScene)) room.activeScene = room.scenes[0].id;
       for (const sh of built.sheets) {
         delete sh._roll20Id;
         room.sheets.push({ id: uid(), owner: sh.owner, shared: sh.shared, system: sh.system, data: cleanSheetData(sh.data), updated: Date.now() });
@@ -1484,18 +1495,24 @@ export function startServer(opts = {}) {
       for (const n of built.notes) {
         room.notes.push({ id: uid(), owner: '', created: Date.now(), updated: Date.now(), ...cleanNote(n) });
       }
+      if (data.campaign?.name && !normalPage(room.page).title) room.page = { ...normalPage(room.page), title: str(data.campaign.name, 80) };
 
-      sendSceneList(room); sendSheets(room); sendNotes(room); save(room);
+      sendSceneList(room); sendScene(room); sendSheets(room); sendNotes(room); sendPage(room); save(room);
       const warnings = [...built.warnings];
       if (failed.length) warnings.unshift(`${failed.length} picture${failed.length === 1 ? '' : 's'} could not be downloaded from Roll20`);
       toGM('import:done', { report: built.report, warnings });
       log(`  Imported ${built.report.scenes} scenes, ${built.report.sheets} sheets and ${built.report.notes} notes into ${room.id}`);
+      return { report: built.report, warnings };
     } catch (e) {
       toGM('import:error', { message: e.message || String(e) });
+      log(`  Roll20 import into ${room.id} failed: ${e.message || e}`);
+      throw e;
     } finally {
       importing.delete(room.id);
     }
-  });
+  }
+  core.importRoll20 = (roomId, data) => importRoll20(getRoom(roomId), data);
+  core.readRoll20File = readRoll20File;
 
   // ---------- opening a .lantern module (a prepared campaign or scenario) into a game ----------
   // Lantern Server's marketplace exports these. Everything in the module is added to the game: scenes, notes,

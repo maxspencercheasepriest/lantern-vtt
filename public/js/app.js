@@ -33,6 +33,7 @@ import { openCardDesigner, cardDesignerSheets } from './carddesigner.js';
 import { initThumb } from './thumb.js';
 import { initMapgen } from './mapgen-ui.js';
 import { initSubsector } from './subsector-ui.js';
+import { initTravGen } from './travgen-ui.js';
 import { initPools } from './pools.js';
 import { initClocks, addClock } from './clocks.js';
 
@@ -513,6 +514,7 @@ initMyDice(socket);
 initThumb(socket);
 initMapgen(socket);
 initSubsector(socket);
+initTravGen(socket);
 initPools(socket);
 initClocks(socket);
 $('#add-clock')?.addEventListener('click', addClock);

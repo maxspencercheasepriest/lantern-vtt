@@ -1,22 +1,15 @@
 // Traveller: our own tables and NPCs (characteristics, skills and weapons only; no setting or rulebook text).
+// The encounter tables come from shared/travencounter.js, which also feeds the NPCs & encounters window.
+import { encounterTables, REACTIONS } from '../travencounter.js';
+
 export const tables = [
-  { name: 'Starport encounter', group: 'Encounters', die: '2d6', rows: [
-    [2, 'A customs officer with a grudge pulls the crew aside'], [3, 'A brawl between two ship crews in the concourse'], [4, 'A broker offers cargo at a suspiciously good price'],
-    [5, 'A stowaway begs passage off-world'], [6, 'Port authority wants berthing fees paid in advance'], [7, 'A noisy, crowded port; nothing unusual'],
-    [8, 'An old contact spots one of the crew'], [9, 'A patron looking for a discreet ship'], [10, 'A merchant captain selling a damaged ship cheap'],
-    [11, 'Security lockdown: someone has been shot in the docks'], [12, 'A noble\'s yacht arrives and the whole port bows'],
-  ] },
+  ...encounterTables(),
+  { name: 'Encounter reaction', group: 'Encounters', die: '2d6', rows: REACTIONS.map(([n, text], i) => [n, REACTIONS[i + 1] ? REACTIONS[i + 1][0] - 1 : 12, text]) },
   { name: 'Patron', group: 'Adventure', die: '2d6', rows: [
     [2, 'A crime boss who never asks twice'], [3, 'A scientist needing a sample from a quarantined world'], [4, 'A corporate agent wanting something "lost"'],
     [5, 'A refugee family with a heirloom to sell'], [6, 'A merchant needing an escort through pirate space'], [7, 'A broker with a cargo that must arrive by a deadline'],
     [8, 'A journalist chasing a cover-up'], [9, 'A noble whose heir has gone missing'], [10, 'A naval officer recruiting deniable help'],
     [11, 'An archaeologist with a map of ruins'], [12, 'An alien envoy with an unclear request'],
-  ] },
-  { name: 'Space encounter', group: 'Encounters', die: '2d6', rows: [
-    [2, 'A drifting ship, powered down, with its airlock open'], [3, 'Pirates demanding cargo'], [4, 'A naval patrol orders the ship to heave to'],
-    [5, 'A distress call that may be bait'], [6, 'A free trader looking to swap news and spares'], [7, 'Nothing on the scanners'],
-    [8, 'Mining drones on an erratic course'], [9, 'A survey ship mapping the system'], [10, 'A slow ore hauler that wants an escort'],
-    [11, 'Debris from a recent battle'], [12, 'Something on sensors that shouldn\'t be there, then gone'],
   ] },
   { name: 'Rumour', group: 'Adventure', die: 'd12', rows: [
     'A gas giant\'s moon has a ruined base nobody owns', 'A megacorporation is buying up all the medical supplies in the subsector', 'The local government is about to fall', 'A famous ship was seen running dark two jumps from here',

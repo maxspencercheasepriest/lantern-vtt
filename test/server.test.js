@@ -1507,3 +1507,19 @@ test('map effects: the GM places fire and water (GM-layer ones stay hidden); any
     assert.equal(b.kind, 'spell'); assert.equal(b.from, 'Portia'); assert.equal(b.color, '#ff00aa');
   } finally { gm.close(); pl.close(); }
 });
+
+test('a GM can post a note only they see (Traveller encounters)', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'travnote', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'travnote', name: 'Portia' });
+    const seen = { gm: [], pl: [] };
+    gm.on('chat', (m) => seen.gm.push(m)); pl.on('chat', (m) => seen.pl.push(m));
+    await emit(gm, 'chat:send', { text: 'Pirates in the asteroid belt', gm: true });
+    await emit(pl, 'chat:send', { text: 'Can I hide it too?', gm: true }); // players can't: it goes to everyone
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(seen.gm.some((m) => m.text === 'Pirates in the asteroid belt' && m.visibility === 'gm'));
+    assert.ok(!seen.pl.some((m) => m.text === 'Pirates in the asteroid belt'));
+    assert.ok(seen.pl.some((m) => m.text === 'Can I hide it too?' && m.visibility === 'all'));
+  } finally { gm.close(); pl.close(); }
+});

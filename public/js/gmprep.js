@@ -13,6 +13,7 @@ import { GM_SYSTEMS, builtinTables, builtinNpcs, campaignPack, sheetSystemOf } f
 import { SETTINGS } from '../../shared/settings.js';
 import { buildTree, treeHtml } from './foldertree.js';
 import { ancestorsOf } from '../../shared/folders.js';
+import { openTravGen } from './travgen-ui.js';
 
 let socket;
 let own = { tables: [], npcs: [] };
@@ -44,6 +45,9 @@ export function initGmPrep(s) {
   show.onchange = () => localStorage.setItem('lantern.tableShow', show.checked ? '1' : '0');
   $('#table-new').onclick = () => editTable(null);
   $('#npc-new').onclick = () => editNpc(null);
+  // Traveller only: the NPC generator and encounter tables (travgen-ui.js)
+  $('#tables-travgen').onclick = () => openTravGen('enc');
+  $('#npcs-travgen').onclick = () => openTravGen('npc');
 }
 
 // ---------- shared bits ----------
@@ -97,6 +101,7 @@ function renderTables() {
   if (!el) return;
   const sys = systemOf('tables');
   $('#tables-system').value = sys;
+  $('#tables-travgen').hidden = sys !== 'traveller';
   const row = (t) => `<li class="gp-row" data-id="${esc(t.id)}">
       <button class="gp-name" data-act="open" title="See the table">${esc(t.name)}</button>
       <span class="muted small gp-die">${esc(tableDie(t))}</span>
@@ -232,6 +237,7 @@ async function renderNpcs() {
   if (!el) return;
   const sys = systemOf('npcs');
   $('#npcs-system').value = sys;
+  $('#npcs-travgen').hidden = sys !== 'traveller';
   if (sys === 'dnd5e' && !srd) { el.innerHTML = '<p class="muted small">Loading the SRD creatures…</p>'; await loadSrd().catch(() => { srd = []; }); }
   const row = (n) => `<li class="gp-row gp-npc" data-id="${esc(n.id)}">
       ${n.image ? `<img src="${esc(serverUrl(n.image))}" alt="">` : `<span class="gp-dot">${esc((n.name || '?')[0])}</span>`}

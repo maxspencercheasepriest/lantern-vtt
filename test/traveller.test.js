@@ -207,3 +207,42 @@ test('Traveller rules pages: worlds, jump and damage', () => {
   const ids = REFERENCES.traveller.map((p) => p.id);
   for (const id of ['tasks', 'combat', 'psionics', 'damage', 'worlds', 'jump']) assert.ok(ids.includes(id), id);
 });
+
+// ---------- Traveller Map import (made-up worlds in Traveller Map's tab-delimited format) ----------
+const { fromSec, secUrl, sectorNames, subsectorNameFrom, hashOf } = await import('../shared/travellermap.js');
+const SEC = [
+  'Sector\tSS\tHex\tName\tUWP\tBases\tRemarks\tZone\tPBG\tAllegiance\tStars\t{Ix}\t(Ex)\t[Cx]\tNobility\tW\tRU',
+  'Test\tC\t1711\tAlphaville\tA867A69-F\tNS\tHi Ht In Cp\t\t712\tImDd\tG2 V\t{ 4 }\t(F8E+5)\t[9C5F]\tBcCeF\t9\t5040',
+  'Test\tC\t2012\tBorealis\tC560757-8\tW\tDe Ri\tA\t300\tImDd\tK0 V\t{ 1 }\t(A6A+2)\t[8A6A]\tB\t12\t3600',
+  'Test\tC\t2420\tCindercrag\tX4??000-0\t\tBa\tR\t000\tNa\tM2 V\t{ -3 }\t(300-5)\t[0000]\t\t4\t0',
+  'Test\tC\t9999\tNowhere\tnonsense\t\t\t\t\t\t\t\t\t\t\t\t',
+].join('\n');
+
+test('Traveller Map: a subsector from its tab-delimited list', () => {
+  const sub = fromSec(SEC, { sector: 'Test', letter: 'C', name: 'Proving Ground' });
+  assert.equal(sub.name, 'Proving Ground');
+  assert.deepEqual(sub.source, { site: 'Traveller Map', url: 'https://travellermap.com', sector: 'Test', subsector: 'C' });
+  assert.deepEqual(sub.worlds.map((w) => [w.hex, w.sectorHex, w.name]), [['0101', '1711', 'Alphaville'], ['0402', '2012', 'Borealis'], ['0810', '2420', 'Cindercrag']]);
+  const [a, b, c] = sub.worlds;
+  assert.equal(a.uwp, 'A867A69-F'); assert.deepEqual(a.bases, ['N', 'S']); assert.ok(a.gasGiant);
+  assert.deepEqual(a.codes, ['Hi', 'Ht', 'In']); assert.equal(a.allegiance, 'ImDd'); assert.match(a.remarks, /Cp/);
+  assert.deepEqual(b.bases, ['S']); assert.equal(b.zone, 'A'); assert.equal(b.gasGiant, false);
+  assert.equal(c.uwp, 'X4??000-0'); assert.equal(c.zone, 'R'); assert.equal(c.atm, 0);
+  for (const w of sub.worlds) assert.ok(describeWorld(w).length > 5);
+  const notes = subsectorNotes(sub);
+  assert.match(notes[0].body, /from \[Traveller Map\]\(https:\/\/travellermap.com\): Test, subsector C/);
+  assert.match(notes.find((n) => n.title.startsWith('Alphaville')).body, /sector hex 1711[\s\S]*Allegiance:\*\* ImDd/);
+  assert.doesNotMatch(notes.map((n) => n.body).join(), /Something odd/);
+  assert.equal(fromSec(SEC, { sector: 'Test', letter: 'C' }).name, 'Test C');
+  assert.equal(fromSec(SEC, { sector: 'Test', letter: 'C' }).seed, hashOf('Test/C'));
+  assert.throws(() => fromSec(''), /nothing/);
+  assert.throws(() => fromSec('<html>oops</html>\nmore'), /isn’t a subsector/);
+});
+
+test('Traveller Map: addresses, sector list and subsector names', () => {
+  assert.equal(secUrl(' Spinward Marches ', 'C'), 'https://travellermap.com/api/sec?sector=Spinward+Marches&subsector=C&type=TabDelimited');
+  assert.deepEqual(sectorNames({ Sectors: [{ Names: [{ Text: 'Zeta' }] }, { Names: [{ Text: 'Alpha' }] }, { Names: [] }, {}] }), ['Alpha', 'Zeta']);
+  assert.deepEqual(sectorNames(null), []);
+  assert.equal(subsectorNameFrom({ Subsectors: [{ Name: 'Proving Ground', Index: 'C' }] }, 'C'), 'Proving Ground');
+  assert.equal(subsectorNameFrom({}, 'C'), '');
+});

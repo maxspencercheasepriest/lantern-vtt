@@ -230,7 +230,9 @@ export function subsectorNotes(sub, { quirks = [] } = {}) {
   const rows = ordered.map((w) => `| ${w.hex} | [[${linkName(w)}]] | ${w.uwp} | ${w.bases.join(' ') || '–'} | ${w.codes.join(' ') || '–'} | ${w.zone || '–'} | ${w.gasGiant ? 'G' : '–'} |`);
   const overview = {
     title: `${sub.name} subsector`, folder,
-    body: `**${sub.worlds.length} worlds**, ${DENSITIES[sub.density].label.toLowerCase()} density. Seed ${sub.seed}.\n\n`
+    body: (sub.source
+      ? `**${sub.worlds.length} worlds** from [${sub.source.site}](${sub.source.url}): ${sub.source.sector}, subsector ${sub.source.subsector}. Trade routes are Lantern's own guess.\n\n`
+      : `**${sub.worlds.length} worlds**, ${DENSITIES[sub.density].label.toLowerCase()} density. Seed ${sub.seed}.\n\n`)
       + '| Hex | World | UWP | Bases | Trade | Zone | GG |\n|---|---|---|---|---|---|---|\n' + rows.join('\n')
       + `\n\nBases: N naval, S scout, P pirate haven. Zones: A amber, R red. GG: a gas giant for fuel skimming.${sub.routes.length ? `\n\n**Trade routes:** ${sub.routes.map(([a, b]) => `${ordered.find((w) => w.hex === a)?.name}–${ordered.find((w) => w.hex === b)?.name}`).join(', ')}.` : ''}`,
   };
@@ -238,7 +240,8 @@ export function subsectorNotes(sub, { quirks = [] } = {}) {
     const near = ordered.filter((o) => o !== w && hexDistance(o, w) <= 2).map((o) => `[[${linkName(o)}|${o.name}]] (${hexDistance(o, w)} pc)`);
     return {
       title: linkName(w), folder,
-      body: `**${w.uwp}** · hex ${w.hex}\n\n${describeWorld(w).map(([k, v]) => `- **${k}:** ${v}`).join('\n')}`
+      body: `**${w.uwp}** · hex ${w.hex}${w.sectorHex ? ` (sector hex ${w.sectorHex})` : ''}\n\n${describeWorld(w).map(([k, v]) => `- **${k}:** ${v}`).join('\n')}`
+        + (w.allegiance ? `\n- **Allegiance:** ${w.allegiance}` : '') + (w.remarks ? `\n- **Remarks on the map:** ${w.remarks}` : '')
         + (quirks.length && w.pop > 0 && qr.chance(0.6) ? `\n\n**Something odd:** ${qr.pick(quirks)}.` : '')
         + `\n\n**Within two jumps:** ${near.length ? near.join(', ') : 'nothing. A jump-1 ship is stuck here without a jump-2 drive'}.`,
     };

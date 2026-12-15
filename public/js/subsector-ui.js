@@ -4,6 +4,7 @@
 import { store, call, toast, uploadImage, openWindow, esc } from './util.js';
 import { DENSITIES, COLS, ROWS, generateSubsector, describeWorld, subsectorNotes } from '/shared/subsector.js';
 import { tables as travTables } from '/shared/gmlib/traveller.js';
+import { SUBSECTOR_LETTERS, secUrl, metadataUrl, universeUrl, sectorNames, subsectorNameFrom, fromSec } from '/shared/travellermap.js';
 
 let socket;
 export function initSubsector(s) { socket = s; }
@@ -148,11 +149,18 @@ export function openSubsector() {
   w.body.innerHTML = `
     <div class="mapgen subsector">
       <div class="mg-row"><b>Stars</b><div class="chips">${Object.entries(DENSITIES).map(([k, v]) => `<button class="chip" data-density="${k}">${esc(v.label)}</button>`).join('')}</div></div>
+      <div class="mg-row"><b>Or real</b><div class="ss-tm">
+        <input data-tm="sector" list="ss-sectors" placeholder="Sector, e.g. Spinward Marches" maxlength="60">
+        <select data-tm="letter" title="Subsector">${SUBSECTOR_LETTERS.map((l) => `<option>${l}</option>`).join('')}</select>
+        <button class="btn ghost" data-act="tm">Load from Traveller Map</button>
+        <datalist id="ss-sectors"></datalist>
+      </div></div>
       <div class="ss-main">
         <div class="mg-preview"><canvas></canvas></div>
         <div class="ss-world"></div>
       </div>
       <div class="mg-row mg-actions"><button class="btn ghost" data-act="reroll">↻ Another one</button><span class="muted small mg-count"></span></div>
+      <p class="muted small ss-source" hidden>Worlds from <a href="https://travellermap.com" target="_blank" rel="noopener">Traveller Map</a>, fetched just now for this game. The map art and trade routes are Lantern's own.</p>
       <label class="mg-name">Subsector name <input data-opt="name" maxlength="60"></label>
       <label class="check"><input type="checkbox" data-opt="notes" checked> Add GM notes: an overview with every world's UWP, and a note for each world (Notes ▸ Subsectors)</label>
       <label class="check"><input type="checkbox" data-opt="pirates"> Show pirate havens on the players' map</label>
@@ -173,6 +181,7 @@ export function openSubsector() {
   };
   const render = (fresh) => {
     if (fresh) { st.sub = generateSubsector({ seed: st.seed, density: st.density }); nameInput.value = st.sub.name; st.pick = null; }
+    body.querySelector('.ss-source').hidden = !st.sub.source;
     st.sub.name = nameInput.value.trim() || st.sub.name;
     drawSubsector(st.sub, R_PREVIEW, { gm: true, pick: st.pick, canvas: cv });
     body.querySelectorAll('[data-density]').forEach((b) => b.classList.toggle('on', b.dataset.density === st.density));
@@ -188,6 +197,28 @@ export function openSubsector() {
   };
   nameInput.oninput = () => render(false);
   body.querySelectorAll('[data-density]').forEach((b) => (b.onclick = () => { st.density = b.dataset.density; st.seed = newSeed(); render(true); }));
+  // a real subsector from Traveller Map: asked for by this browser, only when the GM presses Load
+  const tmBtn = body.querySelector('[data-act="tm"]');
+  // the list of sectors is only fetched once the GM starts typing one
+  body.querySelector('[data-tm="sector"]').addEventListener('focus', () => {
+    fetch(universeUrl()).then((r) => (r.ok ? r.json() : null)).then((u) => {
+      body.querySelector('#ss-sectors').innerHTML = sectorNames(u).map((n) => `<option value="${esc(n)}">`).join('');
+    }).catch(() => { /* offline: the GM can still type a name */ });
+  }, { once: true });
+  tmBtn.onclick = async () => {
+    const sector = body.querySelector('[data-tm="sector"]').value.trim();
+    const letter = body.querySelector('[data-tm="letter"]').value;
+    if (!sector) return toast('Type a sector name first, e.g. Spinward Marches', true);
+    tmBtn.disabled = true; tmBtn.textContent = 'Loading…';
+    try {
+      st.sub = await loadFromTravellerMap(sector, letter);
+      nameInput.value = st.sub.name; st.pick = null;
+      render(false);
+      toast(`${st.sub.name}: ${st.sub.worlds.length} worlds from Traveller Map`);
+    } catch (err) {
+      toast(err.message, true);
+    } finally { tmBtn.disabled = false; tmBtn.textContent = 'Load from Traveller Map'; }
+  };
   body.querySelector('[data-act="reroll"]').onclick = () => { st.seed = newSeed(); render(true); };
   body.querySelector('[data-act="make"]').onclick = async (e) => {
     const btn = e.currentTarget;
@@ -221,8 +252,23 @@ export async function makeSubsectorScene(sub, { notes = true, pirates = false } 
     map: { image: url, width: canvas.width, height: canvas.height, gridSize: Math.round(S3 * R_MAP), showGrid: false, unitsPerSquare: 1, unitName: 'pc' },
     walls: [], devices: [], rooms: [], fog: 'off',
   });
-  if (notes) await call(socket, 'notes:create-many', { notes: subsectorNotes(sub, { quirks: QUIRKS }) });
+  // made-up quirks only on made-up worlds
+  if (notes) await call(socket, 'notes:create-many', { notes: subsectorNotes(sub, { quirks: sub.source ? [] : QUIRKS }) });
   return res.id;
+}
+
+/** Ask Traveller Map for one subsector of a sector (and its name), as a Lantern subsector. */
+export async function loadFromTravellerMap(sector, letter, fetchImpl = fetch) {
+  let res;
+  try { res = await fetchImpl(secUrl(sector, letter)); } catch { throw new Error('Couldn’t reach Traveller Map. Check this computer is online, then try again.'); }
+  if (res.status === 404 || res.status === 400) throw new Error(`Traveller Map doesn’t know a sector called “${sector}”. Pick one from the list.`);
+  if (!res.ok) throw new Error(`Traveller Map answered ${res.status}. Try again in a minute.`);
+  const text = await res.text();
+  let name = '';
+  try { const m = await fetchImpl(metadataUrl(sector)); if (m.ok) name = subsectorNameFrom(await m.json(), letter); } catch { /* the letter will do */ }
+  const sub = fromSec(text, { sector, letter, name });
+  if (!sub.worlds.length) throw new Error(`Subsector ${letter} of ${sector} has no worlds on Traveller Map`);
+  return sub;
 }
 
 export const isTraveller = () => store.settings?.ruleset === 'traveller';

@@ -680,6 +680,8 @@ In a Traveller campaign the scene bar also has **Subsector…**. It makes the st
 
 You also get GM notes in **Notes ▸ Subsectors**: an overview table of every world, and a note per world with its UWP spelled out, now and then something odd about it, and the worlds within two jumps (all linked). Pirate havens only show on your preview and notes unless you tick the box. On the scene one grid square is about a parsec, so the ruler reads in parsecs. The worlds and their names are rolled fresh by Lantern; the rules page **Worlds and the UWP** explains the codes for players.
 
+**A real subsector instead:** type a sector (the list fills in as you type, e.g. *Spinward Marches*), pick its subsector letter (A–P) and press **Load from Traveller Map**. Your browser asks [Traveller Map](https://travellermap.com), the fan-run atlas of the official Traveller setting, for that subsector's worlds there and then; nothing from it comes with Lantern. They're drawn in Lantern's own style, with the same world viewer and notes (plus each world's allegiance and the map's remarks), and the trade routes are Lantern's own guess. Traveller Map is a free, non-commercial fan site: please don't hammer it.
+
 ### Drawing
 
 The **Draw** tool (D), for everyone:

@@ -35,6 +35,7 @@ import { initMapgen } from './mapgen-ui.js';
 import { initSubsector } from './subsector-ui.js';
 import { initTravGen } from './travgen-ui.js';
 import { initLifePath } from './lifepath-ui.js';
+import { initTravMarket } from './travmarket-ui.js';
 import { initPools } from './pools.js';
 import { initClocks, addClock } from './clocks.js';
 
@@ -517,6 +518,7 @@ initMapgen(socket);
 initSubsector(socket);
 initTravGen(socket);
 initLifePath(socket);
+initTravMarket(socket);
 initPools(socket);
 initClocks(socket);
 $('#add-clock')?.addEventListener('click', addClock);

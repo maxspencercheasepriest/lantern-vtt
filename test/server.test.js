@@ -1151,6 +1151,32 @@ test('progress clocks: the GM adds and fills them, secret ones stay with the GM,
   } finally { gm.close(); pl.close(); }
 });
 
+test('Traveller market: Traveller games only; GM opens it; a player buys onto their own sheet; catalogues stay on the server', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'market-test', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'market-test', name: 'Portia' });
+    await new Promise((r) => setTimeout(r, 150));
+    assert.match((await emit(gm, 'market:set', { open: true })).error, /Traveller/);
+    await emit(gm, 'settings:update', { ruleset: 'traveller' });
+    assert.equal((await emit(pl, 'market:buy', { sheetId: 'x', items: [] })).error, 'The market is closed');
+    const cat = await emit(gm, 'market:catalogue:add', { name: 'Test list', items: [{ cat: 'tools', name: 'Wrench', tl: 5, price: 20, kg: 1 }] });
+    assert.equal(cat.count, 1);
+    assert.equal((await emit(gm, 'market:set', { open: true, catalogue: cat.id, tl: 9, starport: 'C', law: 0 })).ok, true);
+    const sheet = await emit(pl, 'sheet:create', { system: 'traveller', data: { name: 'Jax', credits: 'Cr100' } });
+    const bought = await emit(pl, 'market:buy', { sheetId: sheet.id, items: [{ id: 'c-wrench-0', qty: 1 }, { id: 'rope', qty: 1 }] });
+    assert.equal(bought.ok, true, bought.error);
+    assert.equal(bought.spent, 30);
+    assert.equal(bought.left, 70);
+    const refused = await emit(pl, 'market:buy', { sheetId: sheet.id, items: [{ id: 'combat', qty: 1 }] });
+    assert.match(refused.error, /Not on sale here/);
+    const poor = await emit(pl, 'market:buy', { sheetId: sheet.id, items: [{ id: 'mesh', qty: 1 }, { id: 'powerpack', qty: 1 }, { id: 'c-wrench-0', qty: 3 }] });
+    assert.match(poor.error, /Not enough credits/);
+    assert.equal((await emit(pl, 'market:catalogue:add', { name: 'x', items: [{ name: 'y' }] })).error, 'GM only');
+    assert.equal((await emit(gm, 'market:catalogue:remove', { id: cat.id })).ok, true);
+  } finally { gm.close(); pl.close(); }
+});
+
 test('free music: the GM browses the (cached) catalogue and adds a track that keeps its credit', async () => {
   // no network in tests: seed the catalogue cache and the downloaded file
   fs.mkdirSync(path.join(dataDir, 'freemusic'), { recursive: true });

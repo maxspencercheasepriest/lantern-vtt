@@ -1308,6 +1308,29 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .travgen .tg-text { margin: 0; font-size: 15px; }
 .travgen .tg-bulk, .travgen .tg-enc-btns { gap: 6px; }
 .travgen .btn.small { padding: 2px 8px; font-size: 12px; }
+/* Traveller market (travmarket-ui.js) */
+.travmarket { display: grid; gap: 8px; }
+.travmarket .tm-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.travmarket .tm-setup { display: grid; gap: 8px; border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; background: var(--bg-2); }
+.travmarket .tm-setup textarea { width: 100%; }
+.travmarket .tm-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.travmarket .tm-form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.travmarket .tm-form label.check { display: flex; }
+.travmarket .tm-form input[type=number] { width: 64px; }
+.travmarket .tm-who, .travmarket .tm-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.travmarket .tm-filter input[type=search] { flex: 1; min-width: 140px; }
+.travmarket .tm-list { display: grid; gap: 4px; }
+.travmarket .tm-cat { margin: 8px 0 2px; color: var(--amber); font-size: 13px; }
+.travmarket .tm-item { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; padding: 5px 8px; border-radius: 6px; background: var(--bg-2); }
+.travmarket .tm-item.off { opacity: .55; }
+.travmarket .tm-price { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.travmarket .tm-why { color: var(--amber); }
+.travmarket .tm-item.black .tm-why, .travmarket .tm-item.banned .tm-why { color: #e88; }
+.travmarket .tm-basket { display: grid; gap: 4px; border-top: 1px solid var(--line-2); padding-top: 6px; }
+.travmarket .tm-basket h4 { margin: 0; }
+.travmarket .tm-line { display: grid; grid-template-columns: 1fr auto 90px; gap: 8px; align-items: center; }
+.travmarket .tm-total { font-weight: 600; }
+.travmarket .btn.small { padding: 2px 8px; font-size: 12px; }
 /* Traveller life path builder (lifepath-ui.js) */
 .lifepath { display: grid; gap: 8px; }
 .lifepath .lp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

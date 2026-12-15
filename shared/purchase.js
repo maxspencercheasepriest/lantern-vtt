@@ -11,7 +11,7 @@
 const SHOPS = {
   cpr: { money: 'eddies', currency: 'eb', gear: 'gear', weapons: 'weapons', cyberware: 'cyberware' },
   dnd5e: { money: 'coins.gp', currency: 'gp', gear: 'equipment', weapons: 'weapons' },
-  traveller: { money: 'credits', currency: 'Cr', gear: 'equipment', weapons: null },
+  traveller: { money: 'credits', currency: 'Cr', gear: 'equipment', weapons: 'weapons', armour: ['armour', 'protection'], moneyText: true },
   coc7: { money: null, currency: '', gear: 'gear', weapons: null },
   swade: { money: null, currency: '', gear: 'gear', weapons: null },
   tftl: { money: null, currency: '', gear: 'items', weapons: null },
@@ -29,6 +29,25 @@ export const shopFor = (system) => SHOPS[system] || SHOPS.generic;
 
 const n = (v, def = 0) => { const x = Number(v); return Number.isFinite(x) ? x : def; };
 const clean = (s, max = 80) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Money as a person might type it: "12,000", "Cr1,200", "MCr1.5", "1200 Cr". null if it's something else. */
+export function readMoney(v) {
+  if (v === undefined || v === null) return 0;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const s = String(v).trim();
+  if (!s) return 0;
+  const m = /^(-)?\s*([MK])?Cr\s*(-)?\s*([\d,. ]+)$|^(-)?\s*([\d,. ]+)\s*([MK])?(?:Cr|eb|gp)?$/i.exec(s);
+  if (!m) return null;
+  const neg = m[1] || m[3] || m[5];
+  const unit = (m[2] || m[7] || '').toUpperCase();
+  const x = Number((m[4] ?? m[6]).replace(/[, ]/g, '')) * (unit === 'M' ? 1e6 : unit === 'K' ? 1e3 : 1);
+  return Number.isFinite(x) ? (neg ? -x : x) : null;
+}
+/** How much money a sheet has, or null if it keeps none (or the box holds words). */
+export function moneyOf(data, system) {
+  const shop = shopFor(system);
+  return shop.money ? readMoney(getPath(data || {}, shop.money)) : null;
+}
 
 const getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
 function setPath(o, p, v) {
@@ -74,14 +93,27 @@ export function applyPurchase(data, items, system = 'generic') {
       // yet; start one rather than quietly filing a gun under Gear.
       if (!Array.isArray(d[shop.weapons])) d[shop.weapons] = [];
       for (let i = 0; i < Math.min(qty, 10); i++) {
-        d[shop.weapons].push({
+        const row = {
           name,
           skill: clean(raw.skill, 40) || (system === 'cpr' ? 'Handgun' : ''),
-          damage: clean(raw.damage, 20),       // blank if nobody knows: the player fills it in
-          rof: n(raw.rof, 1),
-        });
+          damage: clean(raw.damage, 30),       // blank if nobody knows: the player fills it in
+        };
+        if (system !== 'traveller') row.rof = n(raw.rof, 1); // Traveller's weapon rows have no rate of fire
+        d[shop.weapons].push(row);
       }
       continue;
+    }
+    // Armour: worn straight away if it protects better than what's on, otherwise it goes in the kit
+    if (raw.kind === 'armour' && shop.armour) {
+      const [nameField, protField] = shop.armour;
+      const prot = Math.max(0, Math.round(n(raw.protection, 0)));
+      if (prot > n(d[protField], 0) || !clean(d[nameField])) {
+        if (clean(d[nameField])) lines.gear.push(`${clean(d[nameField])} (taken off)`);
+        d[nameField] = name;
+        d[protField] = prot;
+        if (qty > 1) lines.gear.push(itemLine({ ...raw, qty: qty - 1, price: raw.price }, shop.currency));
+        continue;
+      }
     }
     const where = raw.kind === 'cyberware' && shop.cyberware && (shop.cyberware in d) ? 'cyberware' : 'gear';
     lines[where].push(itemLine({ ...raw, qty }, shop.currency));
@@ -107,12 +139,14 @@ export function applyPurchase(data, items, system = 'generic') {
   let money = null;
   if (shop.money && spent) {
     const before = getPath(d, shop.money);
-    if (before === undefined || before === null || typeof before === 'number'
-      || (typeof before === 'string' && /^\s*-?[\d,. ]*$/.test(before))) {
-      const was = n(String(before ?? '').replace(/[, ]/g, ''), 0);
-      setPath(d, shop.money, Math.round((was - spent) * 100) / 100);
+    const was = readMoney(before);
+    if (was !== null) {
+      const left = Math.round((was - spent) * 100) / 100;
+      // Traveller's credits box is text: if it said "Cr…" it still does
+      const asText = shop.moneyText && typeof before === 'string' && /cr/i.test(before);
+      setPath(d, shop.money, asText ? `Cr${left.toLocaleString('en-GB')}` : left);
       money = shop.money;
-      short = was - spent < 0;           // allowed: the sheet shows the hole
+      short = left < 0;                  // allowed: the sheet shows the hole
     }
   }
 

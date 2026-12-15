@@ -25,7 +25,8 @@ import { cleanPath, isWithin, movePath, parentOf, nameOf, joinPath, ancestorsOf,
 import * as SB from './soundboard.js';
 import * as V from './shared/vision.js';
 import { Props, injectHelper, PROP_LIMITS } from './props.js';
-import { applyPurchase } from './shared/purchase.js';
+import { applyPurchase, moneyOf } from './shared/purchase.js';
+import { cleanMarket, cleanCatalogue, catalogueId, priceBasket, purchaseItems, formatCredits, MAX_ITEMS as MARKET_MAX_ITEMS } from './shared/travmarket.js';
 import { simulateThrow } from './dicesim.js';
 import { unpackModule } from './modulefile.js';
 import { cleanDiceStyle, FINISHES, materialsIn, cleanDiceSets } from './shared/dicestyle.js';
@@ -236,7 +237,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -476,6 +477,42 @@ export function startServer(opts = {}) {
 
   // progress clocks (any game; Forged in the Dark leans on them): everyone sees them, except the GM's secret ones
   const CLOCK_SIZES = [4, 6, 8, 10, 12];
+  // Traveller's market (shared/travmarket.js): the GM sets it up at a world and opens it; players buy onto their sheets.
+  // Catalogues a GM loads from their own books live in DATA_DIR/market-catalogues/<id>.json (server-wide, so every
+  // Traveller game here can pick one); a game's market only names the one it uses.
+  const CATALOGUE_DIR = path.join(DATA_DIR, 'market-catalogues');
+  const catalogueCache = new Map(); // id -> { mtime, name, items }
+  function catalogueGet(id) {
+    if (!id || !/^[a-z0-9-]{1,40}$/.test(id)) return null;
+    const file = path.join(CATALOGUE_DIR, `${id}.json`);
+    let st; try { st = fs.statSync(file); } catch { catalogueCache.delete(id); return null; }
+    const hit = catalogueCache.get(id);
+    if (hit && hit.mtime === st.mtimeMs) return hit;
+    try {
+      const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const items = cleanCatalogue(Array.isArray(j) ? j : j.items).map((x) => ({ ...x, id: `c-${x.id}` }));
+      const c = { id, mtime: st.mtimeMs, name: str(j.name, 80) || id, items };
+      catalogueCache.set(id, c);
+      return c;
+    } catch (e) { console.warn(`[market] can't read ${file}: ${e.message}`); return null; }
+  }
+  function catalogueList() {
+    let files = [];
+    try { files = fs.readdirSync(CATALOGUE_DIR).filter((f) => f.endsWith('.json')); } catch { /* none yet */ }
+    return files.map((f) => catalogueGet(f.slice(0, -5))).filter(Boolean).map((c) => ({ id: c.id, name: c.name, count: c.items.length }));
+  }
+  const marketOf = (room) => (room.market = cleanMarket({}, room.market || undefined));
+  /** The market as sent: the chosen catalogue's items filled in; GMs also get the catalogues to choose from. */
+  function marketFull(room, isGM) {
+    const m = marketOf(room);
+    if (!m.open && !isGM) return { open: false };
+    const c = catalogueGet(m.catalogue);
+    return { ...m, items: c?.items || [], catalogueName: c?.name || '', ...(isGM ? { catalogues: catalogueList() } : {}) };
+  }
+  function sendMarket(room) {
+    const on = room.settings.ruleset === 'traveller';
+    for (const s of room.sockets) s.emit('market', on ? marketFull(room, !!s.data?.isGM) : null);
+  }
   const clocksFor = (room, isGM) => (room.clocks || []).filter((c) => isGM || !c.secret);
   function sendClocks(room) {
     for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
@@ -1742,6 +1779,7 @@ export function startServer(opts = {}) {
       if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); socket.emit('displays', displaysOf(room)); }
       if (room.mood) socket.emit('mood', room.mood);
       socket.emit('clocks', clocksFor(room, me().isGM));
+      if (room.settings.ruleset === 'traveller') socket.emit('market', marketFull(room, me().isGM));
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
       socket.emit('dice:style', diceOf(room, socket.data.name)); // your dice, as saved in this campaign
@@ -2460,7 +2498,76 @@ export function startServer(opts = {}) {
       if ('soundOn' in p) room.settings.soundOn = p.soundOn === 'gm' ? 'gm' : 'all';
       // the game's theme: artwork round the map, on the campaign page (and the matching dice in the Dice tab)
       if ('theme' in p) { const t = okTheme(p.theme); if (t === 'none') delete room.settings.theme; else room.settings.theme = t; }
-      sendSettings(room); save(room); ok(ack);
+      sendSettings(room); sendMarket(room); save(room); ok(ack);
+    }));
+
+    // ----- Traveller's market -----
+    const travellerOnly = () => { if (room.settings.ruleset !== 'traveller') throw new Error('The market is for Traveller games'); };
+    socket.on('market:set', gmOnly((p, ack) => {
+      travellerOnly();
+      const before = marketOf(room);
+      const m = cleanMarket(p, before);
+      room.market = m;
+      if (m.open && !before.open) {
+        postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `🛒 The market${m.world ? ` at ${m.world}` : ''} is open: Sheets ▸ Market.` });
+      }
+      sendMarket(room); save(room); ok(ack);
+    }));
+    // a catalogue the GM made from their own books: kept on this server only, for every Traveller game here
+    // who may add or remove a server-wide catalogue: the add-on says (Lantern Plus: admins), else any GM
+    const catalogueManager = () => (addon?.canManageCatalogues ? !!addon.canManageCatalogues(me().name) : addon?.canManageArt ? !!addon.canManageArt(me().name) : true);
+    socket.on('market:catalogue:add', gmOnly((p, ack) => {
+      travellerOnly();
+      if (!catalogueManager()) throw new Error('Only the server’s admins can add catalogues');
+      const name = str(p.name, 80).trim() || 'My catalogue';
+      const id = catalogueId(name);
+      if (!id) throw new Error('Give the catalogue a name with some letters in it');
+      const items = cleanCatalogue(Array.isArray(p.items) ? p.items.slice(0, MARKET_MAX_ITEMS) : []);
+      if (!items.length) throw new Error('No items in that catalogue');
+      fs.mkdirSync(CATALOGUE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(CATALOGUE_DIR, `${id}.json`), JSON.stringify({ name, items }));
+      catalogueCache.delete(id);
+      room.market = cleanMarket({ catalogue: id }, marketOf(room));
+      for (const r of rooms.values()) if (r.market?.catalogue === id || r === room) sendMarket(r);
+      save(room); ok(ack, { id, count: items.length });
+    }));
+    socket.on('market:catalogue:remove', gmOnly((p, ack) => {
+      travellerOnly();
+      if (!catalogueManager()) throw new Error('Only the server’s admins can remove catalogues');
+      const id = catalogueId(p.id);
+      if (!catalogueGet(id)) throw new Error('That catalogue has gone');
+      fs.rmSync(path.join(CATALOGUE_DIR, `${id}.json`), { force: true });
+      catalogueCache.delete(id);
+      for (const r of rooms.values()) if (r.market?.catalogue === id) { r.market.catalogue = ''; sendMarket(r); save(r); }
+      sendMarket(room); ok(ack);
+    }));
+    socket.on('market:buy', guard((p, ack) => {
+      travellerOnly();
+      const m = marketFull(room, true);
+      if (!m.open && !me().isGM) throw new Error('The market is closed');
+      const s = room.sheets.find((x) => x.id === p.sheetId);
+      if (!s) throw new Error('Pick a character to buy for');
+      if (s.owner !== me().name && !me().isGM) throw new Error('You can only buy for your own characters');
+      if (s.system !== 'traveller') throw new Error('That isn’t a Traveller sheet');
+      const basket = priceBasket(m, p.items);
+      if (basket.refused.length) throw new Error(`Not on sale here: ${basket.refused.join(', ')}`);
+      if (!basket.lines.length) throw new Error('The basket is empty');
+      const have = moneyOf(s.data, 'traveller');
+      if (!me().isGM) {
+        if (have === null) throw new Error('Your Credits box needs a number (like Cr2,500) before you can buy');
+        if (have < basket.total) throw new Error(`Not enough credits: that’s ${formatCredits(basket.total)} and you have ${formatCredits(have)}`);
+      }
+      const bought = applyPurchase(s.data, purchaseItems(basket.lines), 'traveller');
+      try { s.data = cleanSheetData(bought.data); } catch (e) { throw new Error(e.message); }
+      s.updated = Date.now();
+      sendSheets(room); save(room);
+      const black = basket.lines.some((l) => l.black);
+      const what = basket.lines.map((l) => `${l.qty > 1 ? `${l.qty}× ` : ''}${l.item.name}`).join(', ');
+      postMessage(room, {
+        kind: 'text', from: me().name, color: colorFor(me().name), isGM: me().isGM, to: [], visibility: 'gm',
+        text: `🛒 ${s.data?.name || s.owner} bought ${what} for ${formatCredits(basket.total)}${black ? ' (black market)' : ''}${m.world ? ` at ${m.world}` : ''}.`,
+      });
+      ok(ack, { spent: basket.total, left: moneyOf(s.data, 'traveller'), name: s.data?.name || s.owner });
     }));
 
     socket.on('clocks:add', gmOnly((p, ack) => {

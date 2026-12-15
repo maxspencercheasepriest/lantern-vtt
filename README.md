@@ -682,6 +682,13 @@ You also get GM notes in **Notes ▸ Subsectors**: an overview table of every wo
 
 **A real subsector instead:** type a sector (the list fills in as you type, e.g. *Spinward Marches*), pick its subsector letter (A–P) and press **Load from Traveller Map**. Your browser asks [Traveller Map](https://travellermap.com), the fan-run atlas of the official Traveller setting, for that subsector's worlds there and then; nothing from it comes with Lantern. They're drawn in Lantern's own style, with the same world viewer and notes (plus each world's allegiance and the map's remarks), and the trade routes are Lantern's own guess. Traveller Map is a free, non-commercial fan site: please don't hammer it.
 
+### Traveller NPCs and encounters
+
+In a Traveller campaign, **Library ▸ NPCs** has an **NPC generator…** button (and **Library ▸ Tables** has **Encounters…**), GM only.
+
+- **NPCs**: pick a career (pirate, soldier, marine, naval crew, pilot, trader, scout, engineer, enforcer, agent, criminal, noble, scientist, medic, drifter, entertainer or official, or *Any career*), how seasoned they are (**Green**, **Regular**, **Veteran** or **Elite**) and how many, then **Make**. Each career puts the best rolls in the characteristics it needs and spends its skill points on its own skills, so a pirate has Gun Combat, Vacc Suit and Gunner, a trader Broker, Persuade and Admin. Each one comes with a rank, weapons, armour, kit, credits, a motive and a quirk. **+ Add** makes a sheet (yours, hidden from players), **Save** keeps them in *Your NPCs ▸ Generated*, ↻ makes another.
+- **Encounters**: pick where the crew are (starport, downport bar, city streets, wilderness, in space, aboard ship) and a DM for how busy or lawless it is (a class A starport, a red zone…), then **Roll 2D**. Low rolls are the rough end, high rolls the orderly end. You get what happens, how the people react and who they are; **Make these NPCs** makes them all at once (a pirate crew and its captain, say), and **Post to chat** puts it in chat (only for you unless *Show rolls to players* is ticked in Tables). The same tables are in **Library ▸ Tables ▸ Encounters**, to roll straight into chat.
+
 ### Drawing
 
 The **Draw** tool (D), for everyone:

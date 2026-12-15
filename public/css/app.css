@@ -1291,3 +1291,20 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .fx-opts .fx-kinds small { font-size: 10px; color: var(--muted); }
 .fx-opts .fx-kinds button.active small { color: var(--amber-2); }
 .fx-opts input[type=color] { width: 30px; height: 26px; padding: 0; border: 0; background: none; }
+/* Traveller NPCs & encounters (travgen-ui.js) */
+.travgen .tg-tabs { margin-bottom: 2px; }
+.travgen section { display: grid; gap: 8px; }
+.travgen .tg-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.travgen .tg-form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.travgen .tg-form input[type=number] { width: 64px; }
+.travgen .tg-form select { max-width: 260px; }
+.travgen .tg-list { display: grid; gap: 8px; }
+.travgen .tg-npc { border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; background: var(--bg-2); display: grid; gap: 3px; }
+.travgen .tg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.travgen .tg-upp { color: var(--amber); letter-spacing: .08em; }
+.travgen .tg-btns { margin-left: auto; display: flex; gap: 4px; }
+.travgen .tg-notes { color: var(--muted); }
+.travgen .tg-result { display: grid; gap: 6px; border: 1px solid var(--line-2); border-radius: 8px; padding: 10px; }
+.travgen .tg-text { margin: 0; font-size: 15px; }
+.travgen .tg-bulk, .travgen .tg-enc-btns { gap: 6px; }
+.travgen .btn.small { padding: 2px 8px; font-size: 12px; }

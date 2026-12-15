@@ -2335,6 +2335,7 @@ export function startServer(opts = {}) {
       let to = [];
       let visibility = 'all';
       if (Array.isArray(p.to) && p.to.length) { to = p.to.map(cleanName).filter(Boolean).slice(0, 10); visibility = 'whisper'; }
+      else if (p.gm && me().isGM) visibility = 'gm'; // a GM's note to themselves (Traveller encounters posted from their window)
       postMessage(room, { kind: 'text', from: me().name, color: me().color, isGM: me().isGM, text, to, visibility });
       ok(ack);
     }));

@@ -11,6 +11,7 @@ import { GENRES, findArt, artUrl } from '/shared/tokenart.js';
 import { openStandees } from './standees.js';
 import { paintSwatch } from './dicepaint.js';
 import { drawFrame, drawBanner, drawPip, PIP_ANGLE } from './tokenpaint.js';
+import { openPartMaker } from './tokenparts-ui.js';
 
 const SIZE = 512, R = 254;
 const KEY = 'lantern.tokens';
@@ -213,6 +214,7 @@ export function mountTokenDesigner(el, c) {
         <div class="td-row"><b>Picture</b>
           <label class="btn ghost file small-btn">Choose…<input type="file" accept="image/*" hidden id="td-photo"></label>
           <button type="button" class="btn ghost small-btn" id="td-art" hidden>Token library…</button>
+          <button type="button" class="btn ghost small-btn" id="td-parts" title="Build a token from jackets, heads, hats and arms, or roll a random NPC">Make from parts…</button>
           <button type="button" class="btn ghost small-btn" id="td-photo-clear" hidden>Remove</button>
         </div>
         <label>Zoom <input type="range" min="0.3" max="4" step="0.01" data-t="zoom"></label>
@@ -273,6 +275,7 @@ export function mountTokenDesigner(el, c) {
   const artBtn = $('#td-art', el);
   artBtn.hidden = !ctx.loadArt;
   artBtn.onclick = () => openArt();
+  $('#td-parts', el).onclick = () => openPartMaker(root.querySelector('.td'), { onAdd: addMade });
   $('#td-print', el).onclick = () => openStandees({ tokens, root, loadImage, swatch });
   $('#td-scene', el).onchange = (e) => { pickedScene = e.target.value; };
   $('#td-photo', el).onchange = async (e) => {
@@ -309,6 +312,7 @@ export function mountTokenDesigner(el, c) {
     const t = tokens.find((x) => x.id === card.dataset.id);
     if (!t) return;
     const act = e.target.closest('[data-act]')?.dataset.act;
+    if (t.design?.made && (act == null || act === 'edit')) { toast('That one was made from parts: make a new one to change it'); return; }
     if (act === 'delete') { tokens = tokens.filter((x) => x !== t); if (editing === t.id) editing = null; store_(`Deleted ${t.name}`); return; }
     if (act != null && act !== 'edit') {
       try { await ctx.actions[+act].run(t, pickedScene); } catch (err) { toast(err.message, true); }
@@ -383,6 +387,14 @@ async function save() {
     await store_(`Saved ${name}`);
     show();
   } catch (err) { toast(err.message || "That didn't save", true); }
+}
+
+/** A token made from parts (tokenparts-ui.js): the finished picture is the whole token, so it's kept without a rim. */
+async function addMade(blob, name) {
+  if (tokens.length >= MAX_TOKENS) throw new Error(`You can keep ${MAX_TOKENS} tokens: delete one first`);
+  const image = await ctx.upload(new File([blob], 'token.png', { type: 'image/png' }));
+  tokens.unshift({ id: newId(), name, image, design: { ...DEFAULT_TOKEN, made: true, plate: '' } });
+  await store_(`Added ${name} to your tokens`);
 }
 
 async function loadLib() {

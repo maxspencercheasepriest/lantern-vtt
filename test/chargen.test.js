@@ -22,6 +22,21 @@ test('every ruleset has a generator whose sheet renders', () => {
   }
 });
 
+test('the player can pick the career, occupation or class before rolling', async () => {
+  const { CHOICES } = await import('../public/js/chargen.js');
+  const field = { dnd5e: (d) => d.class || d.cls || JSON.stringify(d), coc7: (d) => d.occupation, traveller: (d) => d.career, tftl: (d) => d.type, cpr: (d) => d.role, swade: (d) => JSON.stringify(d), yze: (d) => d.concept, fitd: (d) => d.playbook };
+  for (const [sys, list] of Object.entries(CHOICES)) {
+    assert.ok(SYSTEMS[sys], sys);
+    const main = list.find((c) => c.key === 'choice');
+    for (const [, opts] of main.groups) for (const [value, text] of opts) {
+      const { data } = generate(sys, SYSTEMS[sys].defaults(), cryptoRnd, { choice: value });
+      assert.ok(String(field[sys](data)).includes(sys === 'traveller' ? text : value), `${sys} ${value}`);
+    }
+  }
+  const { data } = generate('traveller', SYSTEMS.traveller.defaults(), cryptoRnd, { choice: 'pirate', experience: 'elite' });
+  assert.match(data.career, /^Pirate: Reaver/);
+});
+
 test('crypto dice are fair-ish and in range', () => {
   const counts = Array(6).fill(0);
   for (let i = 0; i < 6000; i++) { const v = cryptoRnd(6); assert.ok(v >= 1 && v <= 6); counts[v - 1]++; }
@@ -55,9 +70,9 @@ test('Call of Cthulhu: characteristic ranges and derived values', () => {
 
 test('Traveller: 2d6 characteristics and a career', () => {
   for (const { data: d } of many('traveller')) {
-    for (const c of Object.values(d.chars)) assert.ok(c.max >= 2 && c.max <= 12 && c.cur === c.max);
-    assert.ok(d.age >= 22 && d.age <= 34);
-    assert.ok(d.skills.length && d.skills.every((s) => s.level >= 0 && s.level <= 3 && s.char));
+    for (const c of Object.values(d.chars)) assert.ok(c.max >= 2 && c.max <= 15 && c.cur === c.max);
+    assert.ok(d.age >= 22 && d.age <= 46);
+    assert.ok(d.skills.length && d.skills.every((s) => s.level >= 0 && s.level <= 4 && s.char));
   }
 });
 

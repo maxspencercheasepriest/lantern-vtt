@@ -174,7 +174,7 @@ test('Traveller NPCs keep their armour as a number; chargen gives protection and
     const { data } = GENERATORS.traveller(SYSTEMS.traveller.defaults(), rnd);
     assert.ok(Number.isInteger(data.protection));
     const f = cardFacts('traveller', data);
-    assert.match(f.extras[0][1], /^[0-9A-C]{6}$/);
+    assert.match(f.extras[0][1], /^[0-9A-F]{6}$/);
     assert.ok(f.extras.length <= 4);
   }
 });

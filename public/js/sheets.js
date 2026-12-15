@@ -3,7 +3,7 @@ import { SYSTEMS, systemFor } from './systems.js';
 import { SETTINGS } from '../../shared/settings.js';
 import { roll } from './rolls.js';
 import { earnsTick, skillRow } from '/shared/coc.js';
-import { generate } from './chargen.js';
+import { generate, CHOICES } from './chargen.js';
 
 let socket;
 const drafts = new Map();  // sheetId -> working copy of data while editing
@@ -67,21 +67,34 @@ function openGenerator(systemId) {
         <select class="cg-sys" aria-label="Game system">${Object.values(SYSTEMS).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
         <button class="btn cg-roll" title="Roll a new character">🎲 Reroll</button>
       </div>
+      <div class="row cg-picks"></div>
       <label class="f">Name<input class="cg-name" maxlength="60"></label>
       <ul class="cg-log"></ul>
       <label class="check"><input type="checkbox" class="cg-chat" checked> Show the rolls in chat</label>
       <div class="row"><button class="btn primary cg-create">Create sheet</button></div>
-      <p class="muted small">Rolled with each game's usual method where it's quick; occupations, careers and hooks are picked at random so you can tweak them on the sheet.</p>
+      <p class="muted small">Rolled with each game's usual method where it's quick. Pick a career or occupation above, or leave it on <i>Roll it</i> for a random one; you can tweak anything on the sheet.</p>
     </div>`;
   const q = (c) => w.body.querySelector(c);
   q('.cg-sys').value = SYSTEMS[systemId] ? systemId : 'generic';
+  // the career / occupation / class pickers for the chosen system (blank = roll it)
+  const picks = () => {
+    const box = q('.cg-picks');
+    const list = CHOICES[q('.cg-sys').value] || [];
+    box.hidden = !list.length;
+    box.innerHTML = list.map((c) => `<label class="f">${esc(c.label)}<select data-pick="${c.key}"><option value="">Roll it</option>${c.groups.map(([g, opts]) => {
+      const o = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+      return g ? `<optgroup label="${esc(g)}">${o}</optgroup>` : o;
+    }).join('')}</select></label>`).join('');
+    box.querySelectorAll('select').forEach((s) => (s.onchange = reroll));
+  };
   const reroll = () => {
     const sys = systemFor(q('.cg-sys').value);
-    current = { sys, ...generate(sys.id, sys.defaults({ setting: store.settings?.setting })) };
+    const opts = Object.fromEntries([...q('.cg-picks').querySelectorAll('select')].map((s) => [s.dataset.pick, s.value]));
+    current = { sys, ...generate(sys.id, sys.defaults({ setting: store.settings?.setting }), undefined, opts) };
     q('.cg-name').value = current.data.name;
     q('.cg-log').innerHTML = current.log.map((l) => `<li>${esc(l)}</li>`).join('');
   };
-  q('.cg-sys').onchange = reroll;
+  q('.cg-sys').onchange = () => { picks(); reroll(); };
   q('.cg-roll').onclick = reroll;
   q('.cg-create').onclick = async () => {
     const b = q('.cg-create');
@@ -96,6 +109,7 @@ function openGenerator(systemId) {
       w.close();
     } catch (e) { toast(e.message, true); b.disabled = false; }
   };
+  picks();
   reroll();
 }
 

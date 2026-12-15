@@ -6,6 +6,8 @@
 //   generate(systemId, blankSheet, rnd?) -> { data, log: string[] }
 //   rnd(n) returns a whole number from 1 to n.
 
+import { CAREERS, EXPERIENCE, EXPERIENCE_IDS, careerGroups, generateNpc } from '../../shared/travnpc.js';
+
 export function cryptoRnd(n) {
   const max = Math.floor(0x100000000 / n) * n; // reject the uneven tail so every face is equally likely
   const buf = new Uint32Array(1);
@@ -16,6 +18,8 @@ export function cryptoRnd(n) {
 const roll = (rnd, n, sides) => Array.from({ length: n }, () => rnd(sides));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const pick = (rnd, list) => list[rnd(list.length) - 1];
+/** The player's choice if it's one of the options, otherwise a random one. */
+const chosen = (rnd, list, want, keyOf = (x) => x) => list.find((x) => keyOf(x) === want) ?? pick(rnd, list);
 function pickN(rnd, list, n) {
   const pool = [...list];
   const out = [];
@@ -140,11 +144,11 @@ const DND_HOOKS = [
   'is searching for a missing sibling', 'stole something from a temple and is still being followed', 'wants to prove their old mentor wrong',
 ];
 
-function dnd5e(base, rnd) {
+function dnd5e(base, rnd, opts = {}) {
   const d = structuredClone(base);
   const log = [];
   const race = pick(rnd, Object.keys(DND_RACES));
-  const cls = pick(rnd, Object.keys(DND_CLASSES));
+  const cls = chosen(rnd, Object.keys(DND_CLASSES), opts.choice);
   const R = DND_RACES[race], C = DND_CLASSES[cls];
   // 4d6, drop the lowest, six times; best scores go to the class's key abilities
   const sets = Array.from({ length: 6 }, () => roll(rnd, 4, 6));
@@ -210,7 +214,7 @@ const COC_BACKSTORY = {
   possession: ['a pocket watch that stopped on the day their father died', 'a battered field journal', 'a silver cigarette case with someone else\'s initials', 'a lucky coin from Cairo', 'a photograph they never show anyone'],
 };
 
-function coc7(base, rnd) {
+function coc7(base, rnd, opts = {}) {
   const d = structuredClone(base);
   const log = [];
   const r3 = () => sum(roll(rnd, 3, 6)) * 5;
@@ -228,7 +232,7 @@ function coc7(base, rnd) {
   d.hp = Math.floor((c.CON + c.SIZ) / 10);
   d.mp = Math.floor(c.POW / 5);
 
-  const [occ, [crLo, crHi], occSkills] = pick(rnd, COC_OCCUPATIONS);
+  const [occ, [crLo, crHi], occSkills] = chosen(rnd, COC_OCCUPATIONS, opts.choice, (o) => o[0]);
   d.occupation = occ;
   d.name = fullName(rnd, 'twenties');
   const skill = (n) => d.skills.find((s) => s.name === n);
@@ -261,53 +265,18 @@ function coc7(base, rnd) {
 // Traveller
 // ======================================================================
 const TRAV_CHARS = ['STR', 'DEX', 'END', 'INT', 'EDU', 'SOC'];
-const TRAV_CAREERS = [
-  ['Navy', ['Pilot (Spacecraft)', 'Vacc Suit', 'Gunner (Turret)', 'Electronics (Sensors)', 'Engineer (M-drive)', 'Tactics (Naval)'], { name: 'Laser pistol', damage: '3d6', skill: 'Gun Combat (Energy)' }],
-  ['Marine', ['Gun Combat (Slug)', 'Vacc Suit', 'Melee (Blade)', 'Athletics (Endurance)', 'Recon', 'Tactics (Military)'], { name: 'Gauss rifle', damage: '4d6', skill: 'Gun Combat (Slug)' }],
-  ['Army', ['Gun Combat (Slug)', 'Drive (Wheel)', 'Recon', 'Heavy Weapons (Man Portable)', 'Medic', 'Survival'], { name: 'Assault rifle', damage: '3d6', skill: 'Gun Combat (Slug)' }],
-  ['Scout', ['Pilot (Small Craft)', 'Astrogation', 'Electronics (Sensors)', 'Survival', 'Mechanic', 'Vacc Suit'], { name: 'Autopistol', damage: '3d6-3', skill: 'Gun Combat (Slug)' }],
-  ['Merchant', ['Broker', 'Steward', 'Persuade', 'Pilot (Spacecraft)', 'Admin', 'Streetwise'], { name: 'Body pistol', damage: '2d6', skill: 'Gun Combat (Slug)' }],
-  ['Agent', ['Investigate', 'Streetwise', 'Deception', 'Electronics (Computers)', 'Gun Combat (Slug)', 'Recon'], { name: 'Snub pistol', damage: '3d6-3', skill: 'Gun Combat (Slug)' }],
-  ['Rogue', ['Deception', 'Stealth', 'Streetwise', 'Gun Combat (Slug)', 'Melee (Blade)', 'Gambler'], { name: 'Dagger', damage: '1d6+2', skill: 'Melee (Blade)' }],
-  ['Scholar', ['Science', 'Investigate', 'Electronics (Computers)', 'Medic', 'Admin', 'Language'], { name: 'Stunner', damage: '2d6', skill: 'Gun Combat (Energy)' }],
-  ['Drifter', ['Survival', 'Streetwise', 'Mechanic', 'Melee (Unarmed)', 'Recon', 'Athletics (Dexterity)'], { name: 'Shotgun', damage: '4d6', skill: 'Gun Combat (Slug)' }],
-  ['Entertainer', ['Art (Performer)', 'Carouse', 'Persuade', 'Deception', 'Steward', 'Art (Instrument)'], { name: 'Body pistol', damage: '2d6', skill: 'Gun Combat (Slug)' }],
-  ['Noble', ['Diplomat', 'Leadership', 'Admin', 'Carouse', 'Persuade', 'Melee (Blade)'], { name: 'Rapier', damage: '2d6', skill: 'Melee (Blade)' }],
-];
-const TRAV_CHAR_OF = (name) => {
-  const T = globalThis.Traveller;
-  if (T?.defaultCharFor) return T.defaultCharFor(name);
-  return /Pilot|Gun|Vacc|Drive|Gunner|Stealth|Athletics \(Dex|Melee \(Blade|Instrument/.test(name) ? 'DEX'
-    : /Melee|Athletics \(Str/.test(name) ? 'STR' : /Endurance/.test(name) ? 'END'
-      : /Persuade|Diplomat|Leadership|Carouse|Steward/.test(name) ? 'SOC' : /Admin|Astrogation|Engineer|Mechanic|Medic|Science|Electronics \(Comp|Language|Survival|Broker/.test(name) ? 'EDU' : 'INT';
-};
 const TRAV_HOOKS = ['left the service under a cloud', 'is owed a favour by a minor noble', 'has a ship\'s mortgage hanging over them', 'saw something in the Deep that they won\'t talk about', 'is still in touch with an old crewmate turned pirate', 'carries a data wafer someone wants back'];
 
-function traveller(base, rnd) {
-  const d = structuredClone(base);
-  const log = [];
-  const rolls = TRAV_CHARS.map(() => roll(rnd, 2, 6));
-  TRAV_CHARS.forEach((c, i) => { const v = sum(rolls[i]); d.chars[c] = { max: v, cur: v }; });
-  const hexd = (v) => '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'[v] ?? '?';
-  log.push(`2d6 each: ${TRAV_CHARS.map((c, i) => `${c} ${sum(rolls[i])}`).join(' · ')} → UPP ${TRAV_CHARS.map((c) => hexd(d.chars[c].max)).join('')}`);
-  const [career, skills, weapon] = pick(rnd, TRAV_CAREERS);
-  const terms = rnd(4);
-  d.name = fullName(rnd, 'scifi');
-  d.career = `${career} (${terms} term${terms > 1 ? 's' : ''})`;
-  d.age = 18 + terms * 4;
-  d.species = 'Human';
-  const lv = Object.fromEntries(skills.map((s) => [s, 0]));
-  spread(rnd, skills, terms + 2, { cap: (s) => lv[s] >= 3, step: (s) => { lv[s]++; } });
-  d.skills = skills.map((name) => ({ name, level: lv[name], char: TRAV_CHAR_OF(name) }));
-  // now and then a veteran picks up a bit of everything
-  if (terms >= 3 && rnd(3) === 1) d.skills.push({ name: 'Jack-of-all-Trades', level: 1, char: 'EDU' });
-  d.weapons = [weapon];
-  const [armour, protection] = pick(rnd, [['Mesh', 2], ['Cloth', 5], ['Flak jacket', 3], ['', 0]]);
-  d.armour = armour; d.protection = protection;
-  d.credits = `Cr${sum(roll(rnd, terms, 6)) * 1000}`;
-  d.equipment = 'Commdot, hand computer, travel bag, rations for a week';
-  d.notes = `Hook: ${pick(rnd, TRAV_HOOKS)}.`;
-  log.push(`${career}, ${terms} term${terms > 1 ? 's' : ''}, age ${d.age} · ${d.skills.map((s) => `${s.name}-${s.level}`).join(', ')} · ${d.credits}`);
+// Careers come from the NPC generator's presets (shared/travnpc.js: pirate, soldier, pilot, trader…), so a quick
+// player character and an NPC of the same career look alike.
+function traveller(base, rnd, opts = {}) {
+  const npc = generateNpc({ career: CAREERS[opts.choice] ? opts.choice : 'random', experience: EXPERIENCE[opts.experience] ? opts.experience : 'mixed', rnd });
+  const d = { ...structuredClone(base), ...npc.data };
+  d.notes = `${npc.data.notes}\nHook: ${pick(rnd, TRAV_HOOKS)}.`;
+  const log = [
+    `2d6 each, best to ${CAREERS[npc.career].prime.join('/')}: ${TRAV_CHARS.map((c) => `${c} ${d.chars[c].max}`).join(' · ')} → UPP ${npc.upp}`,
+    `${d.career}, age ${d.age} · ${d.skills.map((s) => `${s.name}-${s.level}`).join(', ')} · ${d.credits}`,
+  ];
   return { data: d, log };
 }
 
@@ -332,9 +301,9 @@ const TFTL_TEXT = {
   anchor: ['Grandma', 'the school janitor', 'an older cousin', 'the librarian', 'their scout leader', 'the lady at the corner shop'],
 };
 
-function tftl(base, rnd) {
+function tftl(base, rnd, opts = {}) {
   const d = structuredClone(base);
-  const type = pick(rnd, Object.keys(TFTL_TYPES));
+  const type = chosen(rnd, Object.keys(TFTL_TYPES), opts.choice);
   const T = TFTL_TYPES[type];
   const age = 9 + rnd(6); // 10–15
   d.name = fullName(rnd, 'eighties');
@@ -377,9 +346,9 @@ const CPR_ROLES = {
 const CPR_LOOKS = ['chrome mohawk and a long coat', 'neon tattoos down both arms', 'mirrorshades and a perfect suit', 'patched leathers covered in band pins', 'a cheap kevlar vest and a nervous grin', 'cyberoptics that glow faintly amber'];
 const CPR_HOOKS = ['owes eddies to a Tyger Claws loan shark', 'is wanted for questioning by a megacorp', 'lost a friend in a botched heist', 'is looking for the ripperdoc who botched their cyberware', 'has a fixer who keeps calling about \'one last job\'', 'saw something they shouldn\'t have in the Combat Zone'];
 
-function cyberpunk(base, rnd) {
+function cyberpunk(base, rnd, opts = {}) {
   const d = structuredClone(base);
-  const role = pick(rnd, Object.keys(CPR_ROLES));
+  const role = chosen(rnd, Object.keys(CPR_ROLES), opts.choice);
   const R = CPR_ROLES[role];
   // 62 points across the ten stats, each 2–8, leaning towards the role's key stats
   const st = Object.fromEntries(CPR_STATS.map((s) => [s, 2]));
@@ -424,9 +393,9 @@ const SW_WEAPONS = {
   Shooting: { name: 'Colt Peacemaker', damage: '2d6+1', ap: 1, range: '12/24/48' },
 };
 
-function savage(base, rnd) {
+function savage(base, rnd, opts = {}) {
   const d = structuredClone(base);
-  const [concept, likes, keyAttr] = pick(rnd, SW_CONCEPTS);
+  const [concept, likes, keyAttr] = chosen(rnd, SW_CONCEPTS, opts.choice, (c) => c[0]);
   const step = (v) => String(Math.min(12, (+v || 4) + 2));
   // five attribute steps from d4
   const attrs = Object.fromEntries(SW_ATTRS.map((a) => [a, '4']));
@@ -516,7 +485,7 @@ function fate(base, rnd) {
 // ======================================================================
 const YZE_CONCEPTS = ['Hunter', 'Scholar', 'Soldier', 'Healer', 'Thief', 'Drifter', 'Mechanic', 'Preacher', 'Doctor', 'Occultist', 'Officer', 'Writer'];
 const YZE_GEAR = ['Rope', 'Lantern', 'Hunting rifle', 'Medical bag', 'Notebook', 'Compass', 'Pistol', 'Crowbar', 'Bible', 'Pocket watch', 'Field glasses', 'Flask'];
-function yzeGen(base, rnd) {
+function yzeGen(base, rnd, opts = {}) {
   const d = structuredClone(base);
   const attrs = Object.keys(d.attrs);
   for (const a of attrs) d.attrs[a] = 2;
@@ -524,7 +493,7 @@ function yzeGen(base, rnd) {
   for (const s of d.skills) s.level = 0;
   spread(rnd, d.skills.map((_, i) => i), 10, { cap: (i) => d.skills[i].level >= 3, step: (i) => { d.skills[i].level++; } });
   d.name = fullName(rnd, d.template === 'vaesen' ? 'twenties' : pick(rnd, ['fantasy', 'eighties']));
-  d.concept = pick(rnd, YZE_CONCEPTS);
+  d.concept = chosen(rnd, YZE_CONCEPTS, opts.choice);
   d.gear = pickN(rnd, YZE_GEAR, 3).map((name) => ({ name, bonus: 1 }));
   return { data: d, log: [`${d.concept} · ${attrs.map((a) => `${a} ${d.attrs[a]}`).join(' · ')}`, `Skills: ${d.skills.filter((s) => s.level).map((s) => `${s.name} ${s.level}`).join(', ')}`] };
 }
@@ -588,13 +557,13 @@ const FITD_PLAYBOOKS = ['Cutter', 'Hound', 'Leech', 'Lurk', 'Slide', 'Spider', '
 const FITD_VICES = ['Faith', 'Gambling', 'Luxury', 'Obligation', 'Pleasure', 'Stupor', 'Weird'];
 const FITD_LOOKS = ['Long coat, scarred knuckles', 'Fine waistcoat, cold eyes', 'Hooded, soot-stained, quick hands', 'Spectacles and ink-stained cuffs', 'Heavy boots, tattoos, a broken nose', 'Silk scarf, a hidden blade', 'Leathers, goggles, a crooked grin'];
 const FITD_ALIASES = ['Ash', 'Crow', 'Needle', 'Slate', 'Whisper', 'Sixpence', 'Lantern', 'Mags', 'Tallow', 'Grit', 'Hook', 'Velvet'];
-function fitd(base, rnd) {
+function fitd(base, rnd, opts = {}) {
   const d = structuredClone(base);
   const acts = Object.keys(d.actions);
   for (const a of acts) d.actions[a] = 0;
   spread(rnd, acts, 7, { cap: (a) => d.actions[a] >= 2, step: (a) => { d.actions[a]++; } });
   d.name = fullName(rnd, pick(rnd, ['twenties', 'fantasy']));
-  d.alias = pick(rnd, FITD_ALIASES); d.playbook = pick(rnd, FITD_PLAYBOOKS); d.vice = pick(rnd, FITD_VICES); d.look = pick(rnd, FITD_LOOKS);
+  d.alias = pick(rnd, FITD_ALIASES); d.playbook = chosen(rnd, FITD_PLAYBOOKS, opts.choice); d.vice = pick(rnd, FITD_VICES); d.look = pick(rnd, FITD_LOOKS);
   return { data: d, log: [`${d.playbook} “${d.alias}” · vice: ${d.vice}`, `Actions: ${acts.filter((a) => d.actions[a]).map((a) => `${a} ${d.actions[a]}`).join(', ')}`] };
 }
 const CREW_TYPES = ['Assassins', 'Bravos', 'Cult', 'Hawkers', 'Shadows', 'Smugglers'];
@@ -635,7 +604,26 @@ function travship(base, rnd) {
 
 export const GENERATORS = { dnd5e, coc7, traveller, travship, tftl, cpr: cyberpunk, swade: savage, generic, fate, yze: yzeGen, '2d20': twod20, fitd, fitdcrew, lasers, honeyheist, risus };
 
-export function generate(system, blank, rnd = cryptoRnd) {
+export function generate(system, blank, rnd = cryptoRnd, opts = {}) {
   const gen = GENERATORS[system] || generic;
-  return gen(blank, rnd);
+  return gen(blank, rnd, opts);
 }
+
+/**
+ * What the player may pick before rolling, per system: [{ key, label, groups: [[group label or '', [[value, text]…]]] }].
+ * The key is passed to the generator in opts ('choice' for the main one); a blank value means "roll it".
+ */
+const flat = (label, list) => [['', list.map((v) => [v, v])]];
+export const CHOICES = {
+  dnd5e: [{ key: 'choice', label: 'Class', groups: flat('Class', Object.keys(DND_CLASSES)) }],
+  coc7: [{ key: 'choice', label: 'Occupation', groups: flat('Occupation', COC_OCCUPATIONS.map((o) => o[0])) }],
+  traveller: [
+    { key: 'choice', label: 'Career', groups: careerGroups().map(([g, ids]) => [g, ids.map((id) => [id, CAREERS[id].name])]) },
+    { key: 'experience', label: 'Experience', groups: [['', EXPERIENCE_IDS.map((k) => [k, `${EXPERIENCE[k].name}: ${EXPERIENCE[k].blurb.toLowerCase()}`])]] },
+  ],
+  tftl: [{ key: 'choice', label: 'Type', groups: flat('Type', Object.keys(TFTL_TYPES)) }],
+  cpr: [{ key: 'choice', label: 'Role', groups: flat('Role', Object.keys(CPR_ROLES)) }],
+  swade: [{ key: 'choice', label: 'Concept', groups: flat('Concept', SW_CONCEPTS.map((c) => c[0])) }],
+  yze: [{ key: 'choice', label: 'Concept', groups: flat('Concept', YZE_CONCEPTS) }],
+  fitd: [{ key: 'choice', label: 'Playbook', groups: flat('Playbook', FITD_PLAYBOOKS) }],
+};

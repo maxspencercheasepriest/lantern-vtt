@@ -31,14 +31,14 @@ export async function drawParts(cv, slots) {
     const im = loaded.get(x.part.id);
     if (!im) continue;
     if (!x.clip) { g.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k); continue; }
-    // only the middle of the picture, faded at its sides, so it blends into the same jacket underneath
+    // only the top of the picture (the shoulders), faded out below, so it blends into the same jacket underneath
     const t = document.createElement('canvas'); t.width = cv.width; t.height = cv.height;
     const tg = t.getContext('2d');
     tg.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k);
-    const a = (x.x + x.w * x.clip[0]) * k, b = (x.x + x.w * x.clip[1]) * k, f = (b - a) * 0.12;
-    const m = tg.createLinearGradient(a, 0, b, 0);
-    m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(f / (b - a), 'rgba(0,0,0,1)'); m.addColorStop(1 - f / (b - a), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
-    tg.globalCompositeOperation = 'destination-in'; tg.fillStyle = m; tg.fillRect(a, 0, b - a, cv.height);
+    const top = x.y * k, end = (x.y + x.h * x.clip) * k, f = (end - top) * 0.35;
+    const m = tg.createLinearGradient(0, top, 0, end);
+    m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(1 - f / (end - top), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+    tg.globalCompositeOperation = 'destination-in'; tg.fillStyle = m; tg.fillRect(0, top, cv.width, end - top);
     g.drawImage(t, 0, 0);
   }
 }

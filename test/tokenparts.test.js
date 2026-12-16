@@ -66,7 +66,7 @@ test('placing a token keeps it inside the square', () => {
     }
     const at = (n) => placed.findIndex((x) => x.slot === n);
     assert.ok(at('jacket') < at('head'));
-    if (at('left') >= 0) assert.ok(at('front') > at('left') && at('front') > at('right') && at('front') < at('head'), `${key}: the front of the jacket goes over the arms`);
+    if (at('left') >= 0) assert.ok(at('shoulders') > at('left') && at('shoulders') > at('right') && at('shoulders') < at('head'), `${key}: the shoulders go over the arms`);
     for (const a of ['left', 'right', 'both']) if (at(a) >= 0) assert.ok(at(a) > at('jacket') && at(a) < at('head'), `${key}: ${a} goes over the jacket`);
   }
 });

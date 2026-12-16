@@ -48,6 +48,7 @@ import { GamePlugins, zipFolder } from './plugins.js';
 import { cleanOutcome, pluginRuleset, isPluginRuleset, keyOfRuleset } from './shared/plugin.js';
 import { cleanTable, rollTable, finder, TABLE_LIMITS } from './shared/gmtables.js';
 import { NPC_LIMITS } from './shared/npcsheet.js';
+import { cleanBoard, cleanItem, cleanLink, cleanBoards, boardFor, boardsFor, dropItem, copyItem, BOARD_LIMITS } from './shared/board.js';
 import { builtinTables, builtinTable, campaignPack } from './shared/gmlib/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -252,7 +253,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar, connect }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar: calendar || undefined, connect: connect && { ...connect } });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar, connect, boards }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar: calendar || undefined, connect: connect && { ...connect }, boards });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -274,6 +275,7 @@ export function startServer(opts = {}) {
     room.noteFolders = cleanNoteFolders(room.noteFolders);
     room.connect = cleanConnect(room.connect || {});
     room.calendar = room.calendar ? CAL.cleanCalendar(room.calendar, room.settings?.ruleset) : null; // null = the ruleset's default, until the GM changes it
+    room.boards = cleanBoards(room.boards, uid);
     // 0.14 shared whole collections ('all' or [names]); now it's page by page. Rebuild from the "shown" cards in chat.
     for (const [coll, v] of Object.entries(room.propShares)) {
       if (v && typeof v === 'object' && !Array.isArray(v)) continue;
@@ -529,6 +531,17 @@ export function startServer(opts = {}) {
   function sendMarket(room) {
     const on = room.settings.ruleset === 'traveller';
     for (const s of room.sockets) s.emit('market', on ? marketFull(room, !!s.data?.isGM) : null);
+  }
+  // investigation boards (shared/board.js): everyone gets the shared ones without hidden evidence; GMs get all
+  function sendBoards(room) {
+    for (const s of room.sockets) if (!s.data?.display) s.emit('boards', boardsFor(room.boards, !!s.data?.isGM));
+  }
+  function sendBoard(room, board) {
+    for (const s of room.sockets) {
+      if (s.data?.display) continue;
+      const b = boardFor(board, !!s.data?.isGM);
+      if (b) s.emit('board', b);
+    }
   }
   const clocksFor = (room, isGM) => (room.clocks || []).filter((c) => isGM || !c.secret);
   function sendClocks(room) {
@@ -1916,6 +1929,7 @@ export function startServer(opts = {}) {
       if (room.mood) socket.emit('mood', room.mood);
       socket.emit('clocks', clocksFor(room, me().isGM));
       socket.emit('calendar', CAL.calendarFor(calendarOf(room), me().isGM));
+      if (!display) socket.emit('boards', boardsFor(room.boards, me().isGM));
       if (room.settings.ruleset === 'traveller') socket.emit('market', marketFull(room, me().isGM));
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
@@ -2786,6 +2800,100 @@ export function startServer(opts = {}) {
     socket.on('clocks:delete', gmOnly((p, ack) => {
       room.clocks = (room.clocks || []).filter((c) => c.id !== p.id);
       sendClocks(room); save(room); ok(ack);
+    }));
+
+    // ----- investigation boards: pinned clues, string and theories. Lantern never says whether a theory is right. -----
+    const boardOf = (id) => {
+      const b = (room.boards || []).find((x) => x.id === id);
+      if (!b || (b.kind === 'gm' && !me().isGM)) throw new Error('That board has gone');
+      return b;
+    };
+    const itemOf = (b, id) => {
+      const it = b.items.find((x) => x.id === id);
+      if (!it || (it.hidden && !me().isGM)) throw new Error('That has come off the board');
+      return it;
+    };
+    const mineOrGM = (x) => me().isGM || x.by === me().name;
+    socket.on('board:add', guard((p, ack) => {
+      room.boards ||= [];
+      if (room.boards.length >= BOARD_LIMITS.boards) throw new Error(`A campaign can have ${BOARD_LIMITS.boards} boards. Delete one first`);
+      if (p.kind === 'gm' && !me().isGM) throw new Error('Only the GM has a private board');
+      const b = cleanBoard(p, {}, { id: uid(), by: me().name });
+      room.boards.push(b);
+      sendBoards(room); save(room); ok(ack, { id: b.id });
+    }));
+    socket.on('board:update', guard((p, ack) => {
+      const b = boardOf(p.id);
+      if (!mineOrGM(b)) throw new Error('Only the GM or whoever made it can rename this board');
+      if ('kind' in p && !me().isGM) throw new Error('Only the GM can make a board private');
+      const was = b.kind;
+      Object.assign(b, cleanBoard(p, b));
+      if (was !== b.kind) sendBoards(room); else sendBoard(room, b);
+      save(room); ok(ack);
+    }));
+    socket.on('board:delete', guard((p, ack) => {
+      const b = boardOf(p.id);
+      if (!mineOrGM(b)) throw new Error('Only the GM or whoever made it can take this board down');
+      room.boards = room.boards.filter((x) => x !== b);
+      sendBoards(room); save(room); ok(ack);
+    }));
+    socket.on('board:item:add', guard((p, ack) => {
+      const b = boardOf(p.board);
+      if (b.items.length >= BOARD_LIMITS.items) throw new Error(`That board is full (${BOARD_LIMITS.items} things). Use another board`);
+      const it = cleanItem(p.item || {}, {}, { id: uid(), by: me().name, isGM: me().isGM && b.kind === 'shared' });
+      b.items.push(it);
+      sendBoard(room, b); save(room); ok(ack, { id: it.id });
+    }));
+    socket.on('board:item:update', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const it = itemOf(b, p.id);
+      const was = it.hidden;
+      Object.assign(it, cleanItem(p.item || {}, it, { isGM: me().isGM && b.kind === 'shared', canEdit: mineOrGM(it) }));
+      if (was && !it.hidden && b.kind === 'shared') {
+        postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `📌 New evidence on the board “${b.name}”: ${it.title || 'something to look at'}.` });
+      }
+      sendBoard(room, b); save(room); ok(ack);
+    }));
+    socket.on('board:item:delete', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const it = itemOf(b, p.id);
+      if (!mineOrGM(it)) throw new Error('Only the GM or whoever pinned it can take that down');
+      dropItem(b, it.id);
+      sendBoard(room, b); save(room); ok(ack);
+    }));
+    // the GM copies something to another board (from the private solution board to the players', hidden or not)
+    socket.on('board:item:copy', gmOnly((p, ack) => {
+      const from = boardOf(p.board), to = boardOf(p.to);
+      const it = itemOf(from, p.id);
+      if (to.items.length >= BOARD_LIMITS.items) throw new Error('That board is full');
+      const copy = copyItem(it, { id: uid(), by: me().name, hidden: to.kind === 'shared' && p.hidden !== false });
+      to.items.push(copy);
+      sendBoard(room, to); save(room); ok(ack, { id: copy.id });
+    }));
+    socket.on('board:link:add', guard((p, ack) => {
+      const b = boardOf(p.board);
+      if (b.links.length >= BOARD_LIMITS.links) throw new Error('That board has as much string as it can take');
+      itemOf(b, p.link?.a); itemOf(b, p.link?.b);
+      const l = cleanLink(p.link || {}, {}, b, { id: uid(), by: me().name });
+      b.links.push(l);
+      sendBoard(room, b); save(room); ok(ack, { id: l.id });
+    }));
+    socket.on('board:link:update', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const l = b.links.find((x) => x.id === p.id);
+      if (!l) throw new Error('That string has gone');
+      itemOf(b, l.a); itemOf(b, l.b);
+      Object.assign(l, cleanLink(p.link || {}, l, b));
+      sendBoard(room, b); save(room); ok(ack);
+    }));
+    socket.on('board:link:delete', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const l = b.links.find((x) => x.id === p.id);
+      if (!l) throw new Error('That string has gone');
+      itemOf(b, l.a); itemOf(b, l.b);
+      if (!mineOrGM(l)) throw new Error('Only the GM or whoever tied it can cut that string');
+      b.links = b.links.filter((x) => x !== l);
+      sendBoard(room, b); save(room); ok(ack);
     }));
 
     // ----- 2d20's Momentum (the players', up to 6) and Threat (the GM's), shown to everyone -----

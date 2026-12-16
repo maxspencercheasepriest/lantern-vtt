@@ -1601,3 +1601,61 @@ test('a GM can post a note only they see (Traveller encounters)', async () => {
     assert.ok(seen.pl.some((m) => m.text === 'Can I hide it too?' && m.visibility === 'all'));
   } finally { gm.close(); pl.close(); }
 });
+
+test('investigation boards: shared and GM boards, hidden evidence, string nobody checks', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'mystery', name: 'Flick', gmPassword: 'secret' });
+    const firstBoards = next(pl, 'boards');
+    await emit(pl, 'join', { room: 'mystery', name: 'Portia' });
+    assert.deepEqual(await firstBoards, []);
+    // players can start a board but not a GM one
+    assert.match((await emit(pl, 'board:add', { name: 'Mine', kind: 'gm' })).error, /GM/);
+    const shared = await emit(gm, 'board:add', { name: 'The Carlyle case' });
+    const truth = await emit(gm, 'board:add', { name: 'Solution', kind: 'gm' });
+    assert.ok(shared.ok && truth.ok);
+    assert.match((await emit(pl, 'board:item:add', { board: truth.id, item: { type: 'note', text: 'peek' } })).error, /gone/);
+    // hidden evidence: the player never gets it, nor strings to it
+    const ev = await emit(gm, 'board:item:add', { board: shared.id, item: { type: 'photo', title: 'The idol', hidden: true } });
+    // the next board the player gets that passes `ok` (earlier changes may still be on their way)
+    const pBoard = (ok = () => true) => new Promise((r) => { const f = (bd) => { if (ok(bd)) { pl.off('board', f); r(bd); } }; pl.on('board', f); });
+    let seen = pBoard((bd) => bd.items.length === 1);
+    const note = await emit(pl, 'board:item:add', { board: shared.id, item: { type: 'note', text: 'The butler did it', hidden: true } });
+    let b = await seen;
+    assert.deepEqual(b.items.map((x) => x.text), ['The butler did it']);
+    assert.equal(b.items[0].hidden, false); // players can't hide things
+    assert.match((await emit(pl, 'board:item:update', { board: shared.id, id: ev.id, item: { x: 5 } })).error, /come off/);
+    const sus = await emit(gm, 'board:item:add', { board: shared.id, item: { type: 'suspect', title: 'Jackson Elias', suspect: { motive: 'none' } } });
+    const tie = await emit(gm, 'board:link:add', { board: shared.id, link: { a: ev.id, b: sus.id } });
+    assert.ok(tie.ok);
+    // a wrong theory is fine: the player ties the suspect to their note and marks him the culprit
+    const wrong = await emit(pl, 'board:link:add', { board: shared.id, link: { a: note.id, b: sus.id, label: 'obviously', color: 'blue' } });
+    assert.ok(wrong.ok);
+    seen = pBoard((bd) => bd.items.some((x) => x.x === 900));
+    assert.ok((await emit(pl, 'board:item:update', { board: shared.id, id: sus.id, item: { title: 'Changed', x: 900, suspect: { status: 'culprit', motive: 'greed' } } })).ok);
+    b = await seen;
+    const s = b.items.find((x) => x.id === sus.id);
+    assert.deepEqual([s.title, s.x, s.suspect.status, s.suspect.motive], ['Jackson Elias', 900, 'culprit', 'none']);
+    assert.deepEqual(b.links.map((l) => l.label), ['obviously']); // the GM's string to hidden evidence isn't sent
+    assert.match((await emit(pl, 'board:item:delete', { board: shared.id, id: sus.id })).error, /GM or whoever/);
+    // revealing posts to chat and sends it
+    const chat = new Promise((r) => pl.on('chat', (m) => m.text?.includes('New evidence') && r(m)));
+    seen = pBoard((bd) => bd.items.length === 3);
+    await emit(gm, 'board:item:update', { board: shared.id, id: ev.id, item: { hidden: false } });
+    b = await seen;
+    assert.equal(b.items.length, 3);
+    assert.equal(b.links.length, 2);
+    assert.match((await chat).text, /The idol/);
+    // the GM copies from the solution board, hidden by default
+    const real = await emit(gm, 'board:item:add', { board: truth.id, item: { type: 'note', text: 'It was the idol all along' } });
+    const gmGot = new Promise((r) => { const f = (bd) => { if (bd.id === shared.id && bd.items.length === 4) { gm.off('board', f); r(bd); } }; gm.on('board', f); });
+    const cp = await emit(gm, 'board:item:copy', { board: truth.id, id: real.id, to: shared.id });
+    assert.ok(cp.ok);
+    assert.equal((await gmGot).items.find((x) => x.id === cp.id).hidden, true);
+    // taking a thing down cuts its strings
+    seen = pBoard((bd) => !bd.items.some((x) => x.id === note.id));
+    await emit(pl, 'board:item:delete', { board: shared.id, id: note.id });
+    b = await seen;
+    assert.deepEqual(b.links.map((l) => l.label), ['']);
+  } finally { gm.close(); pl.close(); }
+});

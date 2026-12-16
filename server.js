@@ -654,7 +654,7 @@ export function startServer(opts = {}) {
         // secret rolls don't touch anything the players can see
         if (m.visibility === 'all') {
           for (const t of sc.tokens) {
-            if (V.secretToken(t) || t.layer === 'map') continue;
+            if (V.secretToken(t) || V.isScenery(t)) continue;
             const half = (t.size * g) / 2, cx = t.x + half, cy = t.y + half;
             if (cx < rect.x - half || cx > rect.x + rect.w + half || cy < rect.y - half || cy > rect.y + rect.h + half) continue;
             const [x, y] = U(cx, cy), r = (half * 0.92) / s;
@@ -739,14 +739,16 @@ export function startServer(opts = {}) {
     const out = { ...existing };
     if ('x' in t) out.x = num(t.x, existing.x ?? 0);
     if ('y' in t) out.y = num(t.y, existing.y ?? 0);
-    if ('size' in t) out.size = num(t.size, 1, 0.25, 20);
+    if ('size' in t) out.size = num(t.size, 1, 0.25, 40);
     if ('label' in t) out.label = str(t.label, 40);
     if ('color' in t) out.color = okColor(t.color) || '#c0392b';
     if ('image' in t) out.image = t.image === null ? null : okImage(t.image);
     if ('framed' in t) out.framed = !!t.framed; // a token designer token: its own rim
     if ('hidden' in t) out.hidden = !!t.hidden;
     if ('locked' in t) out.locked = !!t.locked;
-    if ('layer' in t) out.layer = t.layer === 'map' || t.layer === 'gm' ? t.layer : undefined; // map layers: see shared/vision.js
+    if ('layer' in t) out.layer = V.LAYERS.includes(t.layer) && t.layer !== 'tokens' ? t.layer : undefined; // map layers: see shared/vision.js
+    if ('lifted' in t) { if (t.lifted) out.lifted = true; else delete out.lifted; } // a roof taken off (players see the rooms under it)
+    if ('rows' in t) { if (t.rows == null) delete out.rows; else out.rows = num(t.rows, 1, 0.25, 40); } // scenery: height in squares (else the picture's shape)
     if ('owners' in t) out.owners = (Array.isArray(t.owners) ? t.owners : []).map((o) => cleanName(o)).filter(Boolean).slice(0, 20);
     if ('sheetId' in t) out.sheetId = typeof t.sheetId === 'string' ? t.sheetId.slice(0, 32) : null;
     if ('fallen' in t) { if (t.fallen == null || t.fallen === false) delete out.fallen; else out.fallen = num(t.fallen, 0); }
@@ -1941,6 +1943,7 @@ export function startServer(opts = {}) {
       if ('name' in p) sc.name = str(p.name, 60).trim() || sc.name;
       if ('playerDraw' in p) sc.playerDraw = !!p.playerDraw;
       if ('dice' in p) sc.dice = ['screen', 'table', 'off'].includes(p.dice) ? p.dice : 'screen';
+      if ('roofAuto' in p) { if (p.roofAuto === false) sc.roofAuto = false; else delete sc.roofAuto; } // a roof lifts for a player whose token is under it
       scenesChanged(); ok(ack);
     }));
     socket.on('scene:duplicate', gmOnly((p, ack) => {
@@ -2291,6 +2294,13 @@ export function startServer(opts = {}) {
       }
       updateExplored(sc);
       sendScene(room); save(room); ok(ack);
+    }));
+    // roofs (the Roof layer): lift or put back every roof on the scene you're looking at
+    socket.on('roofs:set', gmOnly((p, ack) => {
+      const sc = sceneOf(room, me());
+      let n = 0;
+      for (const t of sc.tokens) if (V.layerOf(t) === 'roof') { if (p.lifted) t.lifted = true; else delete t.lifted; n++; }
+      sendScene(room); save(room); ok(ack, { count: n });
     }));
     socket.on('token:remove', gmOnly((p, ack) => {
       for (const sc of room.scenes) sc.tokens = sc.tokens.filter((t) => t.id !== p.id);

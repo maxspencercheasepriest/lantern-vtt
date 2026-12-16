@@ -92,12 +92,29 @@ export function pointInPolygon(x, y, poly) {
 export const tokenCenter = (t, gridSize) => [t.x + (t.size * gridSize) / 2, t.y + (t.size * gridSize) / 2];
 
 /** The tokens whose eyes players see through: any token a player owns. */
-// Map layers: 'map' (scenery under everything, players see it), 'tokens' (the usual), 'gm' (the GM's alone).
-// A token with no layer is on 'tokens'. Walls are the fourth layer, drawn by the Walls tool.
-export const LAYERS = ['map', 'tokens', 'gm'];
-export const layerOf = (t) => (t && (t.layer === 'map' || t.layer === 'gm') ? t.layer : 'tokens');
+// Map layers, bottom to top: 'map' (the floor: scenery under everything), 'room' (a building's insides:
+// rooms, furniture), 'tokens' (the usual), 'roof' (roofs and ceilings over the rooms, drawn over the tokens
+// until lifted), 'gm' (the GM's alone). A token with no layer is on 'tokens'. Walls are drawn by the Walls tool.
+export const LAYERS = ['map', 'room', 'tokens', 'roof', 'gm'];
+/** Layers of pictures that keep their shape (scenery) rather than round tokens. */
+export const SCENERY = ['map', 'room', 'roof'];
+export const layerOf = (t) => (t && LAYERS.includes(t.layer) ? t.layer : 'tokens');
+export const isScenery = (t) => SCENERY.includes(layerOf(t));
 /** Kept from the players: hidden, or on the GM layer. */
 export const secretToken = (t) => !!t.hidden || t.layer === 'gm';
+/** Is a point inside a box {x, y, w, h}? */
+export const inBox = (x, y, b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+/**
+ * Is this roof off for someone whose own tokens are `mine`? Off when the GM lifted it, or (with
+ * `sc.roofAuto` on, the default) while one of their tokens is under it.
+ * `box(t)` gives a token's box in world units; `centre(t)` a token's centre.
+ */
+export function roofOff(roof, sc, mine, box, centre) {
+  if (roof.lifted) return true;
+  if (sc?.roofAuto === false) return false;
+  const b = box(roof);
+  return mine.some((t) => { const [x, y] = centre(t); return inBox(x, y, b); });
+}
 export const isPlayerToken = (t) => (t.owners || []).length > 0 && layerOf(t) === 'tokens';
 
 /** Can a point be seen from any of these viewpoints? `views` = [{ origin, poly }] */

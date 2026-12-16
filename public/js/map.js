@@ -3,6 +3,7 @@ import { store, $, $$, call, toast, uploadImage, imageSize } from './util.js';
 import * as V from '/shared/vision.js';
 import { initFx, fxDown, renderPlacedFx, renderBursts } from './fx.js';
 import { initDraw, drawDown, drawMove, drawUp, renderDrawings, cancelDraw } from './draw.js';
+import { paintRoof } from './roofs.js';
 import { initSight, computeViews, renderSightFog, renderWalls, tokenShown, seeingAsPlayer, sightOn, doorAt, toggleDoor, wallDown, wallMove, wallUp, wallHover, endChain, chaining } from './sight.js';
 
 const images = new Map();
@@ -23,8 +24,9 @@ let dpr = 1;
 const view = { x: 40, y: 60, zoom: 0.6 }; // screen = world * zoom + (x, y)
 let tool = 'select';
 let selectedId = null;
-// The GM's map layers (Roll20-style): 'map' = scenery under everything, 'tokens' = the usual, 'gm' = only the GM
-// sees it; Walls (the fourth) is the Walls tool. You can only pick up things on the layer you're working on.
+// The GM's map layers, bottom to top: 'map' = the floor (scenery under everything), 'room' = a building's insides,
+// 'tokens' = the usual, 'roof' = roofs over the rooms (drawn over the tokens until lifted), 'gm' = only the GM
+// sees it; Walls is the Walls tool. You can only pick up things on the layer you're working on.
 let layer = (() => { try { const l = localStorage.getItem('lantern.layer'); return V.LAYERS.includes(l) ? l : 'tokens'; } catch { return 'tokens'; } })();
 store.layer = layer;
 export const getLayer = () => (store.isGM ? layer : 'tokens');
@@ -43,7 +45,15 @@ function showLayer() {
   const on = tool === 'walls' ? 'walls' : layer;
   $$('#layer-bar [data-layer]').forEach((b) => b.classList.toggle('active', b.dataset.layer === on));
   document.body.dataset.layer = store.isGM ? on : '';
+  const ro = $('#roof-opts');
+  if (ro) {
+    ro.hidden = !(store.isGM && on === 'roof' && tool === 'select');
+    const auto = $('#roof-auto');
+    if (auto) auto.checked = store.scene?.roofAuto !== false;
+  }
 }
+// the layer keys: 1 Floor, 2 Room, 3 Tokens, 4 Roof, 5 GM, 6 Walls
+const LAYER_KEYS = ['map', 'room', 'tokens', 'roof', 'gm', 'walls'];
 let action = null; // current pointer action
 let measure = null; // { a: {x,y}, b: {x,y}, until }
 const pings = [];
@@ -176,6 +186,12 @@ export function initMap(s, opts) {
 
   $$('#toolbar [data-tool]').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
   $$('#layer-bar [data-layer]').forEach((b) => (b.onclick = () => setLayer(b.dataset.layer)));
+  const roofsSet = (lifted) => call(socket, 'roofs:set', { lifted })
+    .then((r) => toast(r?.count ? (lifted ? 'Roofs off: everyone sees inside' : 'Roofs back on') : 'No roofs on this scene yet: drag on the map to add one'))
+    .catch((er) => toast(er.message, true));
+  if ($('#roofs-off')) $('#roofs-off').onclick = () => roofsSet(true);
+  if ($('#roofs-on')) $('#roofs-on').onclick = () => roofsSet(false);
+  if ($('#roof-auto')) $('#roof-auto').onchange = (e) => call(socket, 'scene:update', { id: store.scene?.id, roofAuto: e.target.checked }).catch((er) => toast(er.message, true));
   showLayer();
   const mapApi = { zoom: () => view.zoom, requestDraw, toScreen: (x, y) => ({ x: x * view.zoom + view.x, y: y * view.zoom + view.y }) };
   window.__lantern_view = () => ({ ...view }); // read-only, for automated tests
@@ -197,8 +213,7 @@ export function initMap(s, opts) {
       if ((k === 'r' || k === 'h' || k === 'w') && !store.isGM) return;
       setTool(keys[k]);
     }
-    // the GM's layers: 1 Map, 2 Tokens, 3 GM, 4 Walls
-    if (store.isGM && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[1-4]$/.test(e.code)) setLayer(['map', 'tokens', 'gm', 'walls'][Number(e.code.slice(5)) - 1]);
+    if (store.isGM && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[1-6]$/.test(e.code)) setLayer(LAYER_KEYS[Number(e.code.slice(5)) - 1]);
     if ((e.key === 'Delete' || e.key === 'Backspace') && store.isGM && selectedId) {
       const t = tokens().find((x) => x.id === selectedId);
       if (t && confirm(`Delete token "${t.label || 'unnamed'}"?`)) call(socket, 'token:remove', { id: t.id }).catch((er) => toast(er.message, true));
@@ -228,10 +243,10 @@ async function dropPictures(files, at) {
       const image = await uploadImage(f);
       const l = getLayer();
       let size = 1;
-      if (l === 'map') { const sz = await imageSize(image).catch(() => null); if (sz?.width) size = Math.max(0.25, Math.min(20, Math.round((sz.width / g) * 4) / 4)); }
+      if (V.SCENERY.includes(l)) { const sz = await imageSize(image).catch(() => null); if (sz?.width) size = Math.max(0.25, Math.min(40, Math.round((sz.width / g) * 4) / 4)); }
       const t = { size };
-      const pos = l === 'map' ? { x: at.x + dx, y: at.y } : snapToken(t, at.x + dx - (size * g) / 2, at.y - (size * g) / 2);
-      await call(socket, 'token:add', { ...pos, size, image, label: l === 'map' ? '' : f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 40), color: '#5b616b', owners: [], layer: l });
+      const pos = V.SCENERY.includes(l) ? { x: at.x + dx, y: at.y } : snapToken(t, at.x + dx - (size * g) / 2, at.y - (size * g) / 2);
+      await call(socket, 'token:add', { ...pos, size, image, label: V.SCENERY.includes(l) ? '' : f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 40), color: '#5b616b', owners: [], layer: l });
       dx += size * g + g * 0.25;
     } catch (er) { toast(er.message, true); }
   }
@@ -305,12 +320,25 @@ function local(e) {
   return { sx: e.clientX - r.left, sy: e.clientY - r.top };
 }
 
-/** Scenery on the Map layer keeps its picture's shape; everything else is a round token. */
+/** Scenery (Floor, Room, Roof) keeps its picture's shape, or `rows` squares tall; everything else is a round token. */
 function tokenBox(t, g) {
   const w = t.size * g;
-  if (V.layerOf(t) !== 'map') return { x: t.x, y: t.y, w, h: w };
+  if (!V.isScenery(t)) return { x: t.x, y: t.y, w, h: w };
+  if (t.rows) return { x: t.x, y: t.y, w, h: t.rows * g };
   const i = img(t.image);
   return { x: t.x, y: t.y, w, h: i ? (w * i.naturalHeight) / i.naturalWidth : w };
+}
+const centreOf = (t) => V.tokenCenter(t, map().gridSize);
+/** Whose tokens lift a roof for this screen: your own (players), the party's (the GM's player view, the table display). */
+function roofWatchers() {
+  const party = tokens().filter((t) => V.isPlayerToken(t));
+  if (store.isGM || store.display) return party;
+  return party.filter((t) => (t.owners || []).some((o) => o === '*' || o === store.me));
+}
+/** Is this roof off on my screen? */
+function roofOffHere(t, mine) {
+  const g = map().gridSize;
+  return V.roofOff(t, store.scene, mine, (r) => tokenBox(r, g), centreOf);
 }
 /** The token under a point, on the layer you're working on (players: the token layer). */
 function tokenAt(wx, wy) {
@@ -320,7 +348,7 @@ function tokenAt(wx, wy) {
   for (let i = list.length - 1; i >= 0; i--) {
     const t = list[i];
     if (V.layerOf(t) !== on) continue;
-    if (on === 'map') {
+    if (V.SCENERY.includes(on)) {
       const b = tokenBox(t, g);
       if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) return t;
       continue;
@@ -477,6 +505,14 @@ function down(e) {
   if (door) { toggleDoor(door); return; }
   const t = tokenAt(w.x, w.y);
   selectedId = t?.id || null;
+  if (!t && store.isGM && getLayer() === 'roof' && !e.shiftKey) {
+    // the Roof layer: drag over a building to put a roof on it (Shift+drag pans)
+    const a = snapCorner(w.x, w.y);
+    roofBox = { a, b: a };
+    action = { type: 'roofbox' };
+    requestDraw();
+    return;
+  }
   if (t && canMove(t)) {
     action = { type: 'drag', id: t.id, dx: w.x - t.x, dy: w.y - t.y, x: t.x, y: t.y, moved: false, size: t.size };
   } else {
@@ -501,6 +537,7 @@ function move(e) {
   const { sx, sy } = local(e);
   const w = toWorld(sx, sy);
   if (action.type === 'draw') { drawMove(w); requestDraw(); return; }
+  if (action.type === 'roofbox') { roofBox.b = e.shiftKey ? w : snapCorner(w.x, w.y); requestDraw(); return; }
   if (action.type === 'walls') { wallMove(w, view.zoom, e); requestDraw(); return; }
   if (action.type === 'pan') {
     if (Math.abs(sx - action.sx) + Math.abs(sy - action.sy) > 3) action.moved = true;
@@ -541,13 +578,14 @@ function up(e) {
   const a = action;
   action = null;
   if (a.type === 'draw') { drawUp(); requestDraw(); return; }
+  if (a.type === 'roofbox') { addRoof(roofBox); roofBox = null; requestDraw(); return; }
   if (a.type === 'walls') { const { sx, sy } = local(e); wallUp(toWorld(sx, sy), view.zoom, e); requestDraw(); return; }
   if (a.type === 'pan' && !a.moved && a.rightToken && store.isGM) onTokenOpen(a.rightToken);
   if (a.type === 'drag' && a.moved) {
     const t = tokens().find((x) => x.id === a.id);
     let { x, y } = a;
     if (!e.shiftKey && t) {
-      const snapped = V.layerOf(t) === 'map' ? snapCorner(x, y) : snapToken(t, x, y);
+      const snapped = V.isScenery(t) ? snapCorner(x, y) : snapToken(t, x, y);
       // don't let snapping nudge a token through a wall
       const half = (t.size * map().gridSize) / 2;
       if (store.isGM || !sightOn() || !V.crossesWall([a.x + half, a.y + half], [snapped.x + half, snapped.y + half], store.scene)) ({ x, y } = snapped);
@@ -573,7 +611,28 @@ function dbl(e) {
   const { sx, sy } = local(e);
   const w = toWorld(sx, sy);
   const t = tokenAt(w.x, w.y);
+  // the Roof layer: double-click a roof to take it off or put it back (right-click for its settings)
+  if (t && store.isGM && V.layerOf(t) === 'roof') { liftRoof(t, !t.lifted); return; }
   if (t) onTokenOpen(t);
+}
+
+/** Take a roof off (players see the rooms under it) or put it back. */
+export function liftRoof(t, lifted) {
+  t.lifted = lifted; requestDraw(); // optimistic
+  call(socket, 'token:update', { id: t.id, patch: { lifted } })
+    .then(() => toast(lifted ? 'Roof off: everyone sees inside' : 'Roof back on'))
+    .catch((er) => toast(er.message, true));
+}
+
+/** A new roof (no picture: drawn in code) over a box dragged out on the Roof layer. */
+function addRoof(box) {
+  const g = map().gridSize;
+  const x = Math.min(box.a.x, box.b.x), y = Math.min(box.a.y, box.b.y);
+  const w = Math.abs(box.b.x - box.a.x), h = Math.abs(box.b.y - box.a.y);
+  if (w < g * 0.5 || h < g * 0.5) { toast('Drag over a building to put a roof on it (double-click a roof to take it off)'); return; }
+  const size = Math.min(40, Math.round((w / g) * 4) / 4), rows = Math.min(40, Math.round((h / g) * 4) / 4);
+  call(socket, 'token:add', { x, y, size, rows, label: '', color: '#8a5a44', owners: [], layer: 'roof', image: null })
+    .catch((er) => toast(er.message, true));
 }
 
 // ---------- drawing ----------
@@ -611,6 +670,29 @@ function buildFog(m, fog) {
   return fogCanvas;
 }
 
+/** The party's tokens under a roof that's still on (on this screen): a dashed ring over the roof, so nobody is lost. */
+function drawPartyUnderRoofs(mine) {
+  const g = map().gridSize, z = view.zoom;
+  const roofs = tokens().filter((t) => V.layerOf(t) === 'roof' && !(store.isGM && t.lifted));
+  if (!roofs.length) return;
+  for (const t of tokens()) {
+    if (!V.isPlayerToken(t) || V.secretToken(t) || diceHidden.has(t.id)) continue;
+    const pos = action?.type === 'drag' && action.id === t.id ? action : t;
+    const [cx, cy] = V.tokenCenter({ ...t, x: pos.x, y: pos.y }, g);
+    if (!roofs.some((r) => !roofOffHere(r, mine) && V.inBox(cx, cy, tokenBox(r, g)))) continue;
+    const r = (t.size * g) / 2;
+    ctx.save();
+    ctx.lineWidth = Math.max(2 / z, r * 0.08);
+    ctx.strokeStyle = t.color || '#f3c26b';
+    ctx.setLineDash([r * 0.25, r * 0.18]);
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+let roofBox = null; // a roof being dragged out on the Roof layer: { a, b }
+
 function draw() {
   drawQueued = false;
   const W = canvas.width, H = canvas.height;
@@ -646,25 +728,48 @@ function draw() {
     ctx.restore();
   }
 
-  // the Map layer: scenery pictures, under the drawings and tokens
+  // scenery pictures: the Floor layer, then the Room layer, under the drawings and tokens
   const g0 = m.gridSize;
-  for (const t of tokens()) {
-    if (V.layerOf(t) !== 'map' || diceHidden.has(t.id)) continue;
-    const pos = action?.type === 'drag' && action.id === t.id ? action : t;
-    const b = tokenBox({ ...t, x: pos.x, y: pos.y }, g0);
-    const ti = img(t.image);
-    ctx.save();
-    if (store.isGM && layer !== 'map' && tool !== 'walls') ctx.globalAlpha = 0.95;
-    if (ti) ctx.drawImage(ti, b.x, b.y, b.w, b.h);
-    else { ctx.fillStyle = `${t.color || '#5b616b'}cc`; ctx.fillRect(b.x, b.y, b.w, b.h); }
-    if (store.isGM && layer === 'map') {
-      ctx.lineWidth = Math.max(1.5 / z, 1);
-      ctx.strokeStyle = t.id === selectedId ? '#f3c26b' : '#ffffff55';
-      ctx.setLineDash(t.id === selectedId ? [] : [6 / z, 4 / z]);
-      ctx.strokeRect(b.x, b.y, b.w, b.h);
+  const working = store.isGM && tool !== 'walls' ? layer : null; // the GM's layer (none while drawing walls)
+  const mine = roofWatchers();
+  const drawScenery = (which) => {
+    for (const t of tokens()) {
+      if (V.layerOf(t) !== which || diceHidden.has(t.id)) continue;
+      const pos = action?.type === 'drag' && action.id === t.id ? action : t;
+      const b = tokenBox({ ...t, x: pos.x, y: pos.y }, g0);
+      const ti = img(t.image);
+      let off = false;
+      if (which === 'roof') {
+        off = roofOffHere(t, mine);
+        if (!store.isGM && off) continue;
+      }
+      ctx.save();
+      if (which === 'roof' && store.isGM) {
+        // the GM sees through a roof that's off (faint), and through every roof while working underneath it
+        if (t.lifted) ctx.globalAlpha = working === 'roof' ? 0.3 : 0.12;
+        else if (working === 'map' || working === 'room') ctx.globalAlpha = 0.2;
+        else if (off) ctx.globalAlpha = 0.55; // off for a player inside: you see what they see
+      } else if (which !== 'roof' && working && working !== which) ctx.globalAlpha = 0.95;
+      if (ti) ctx.drawImage(ti, b.x, b.y, b.w, b.h);
+      else if (which === 'roof') { ctx.shadowColor = '#000a'; ctx.shadowBlur = g0 * 0.25 * z * dpr; paintRoof(ctx, t, b, g0); ctx.shadowBlur = 0; }
+      else { ctx.fillStyle = `${t.color || '#5b616b'}cc`; ctx.fillRect(b.x, b.y, b.w, b.h); }
+      if (working === which) {
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = Math.max(1.5 / z, 1);
+        ctx.strokeStyle = t.id === selectedId ? '#f3c26b' : which === 'roof' && t.lifted ? '#e8a33d' : '#ffffff55';
+        ctx.setLineDash(t.id === selectedId ? [] : [6 / z, 4 / z]);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        if (which === 'roof' && t.lifted) {
+          const fs = Math.max(11 / z, g0 * 0.2);
+          ctx.font = `600 ${fs}px "IBM Plex Sans", sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillStyle = '#e8a33d'; ctx.fillText('Roof off', b.x + fs * 0.4, b.y + fs * 0.3);
+        }
+      }
+      ctx.restore();
     }
-    ctx.restore();
-  }
+  };
+  drawScenery('map');
+  drawScenery('room');
 
   // drawings sit on the map, under the tokens
   renderDrawings(ctx, z);
@@ -680,9 +785,8 @@ function draw() {
   const g = m.gridSize;
   const c = store.combat;
   const turnToken = c?.active && c.turn >= 0 ? c.entries[c.turn]?.tokenId : null;
-  // the token layer, then the GM layer on top (faint while the GM works on another layer)
-  const onTop = [...tokens().filter((t) => V.layerOf(t) === 'tokens'), ...tokens().filter((t) => V.layerOf(t) === 'gm')];
-  for (const t of onTop) {
+  // the token layer, then roofs, then the GM layer on top (faint while the GM works on another layer)
+  const drawTokens = (list) => { for (const t of list) {
     const pos = action?.type === 'drag' && action.id === t.id ? action : t;
     if (diceHidden.has(t.id)) continue;
     const gmLayer = V.layerOf(t) === 'gm';
@@ -692,7 +796,7 @@ function draw() {
     ctx.save();
     if (t.hidden) ctx.globalAlpha = 0.5;
     if (gmLayer) ctx.globalAlpha = layer === 'gm' && tool !== 'walls' ? 0.8 : 0.35;
-    else if (store.isGM && layer === 'map' && tool !== 'walls') ctx.globalAlpha *= 0.45;
+    else if (store.isGM && (layer === 'map' || layer === 'room') && tool !== 'walls') ctx.globalAlpha *= 0.45;
     const fallen = typeof t.fallen === 'number' && !(action?.type === 'drag' && action.id === t.id);
     if (fallen) {
       // knocked over by the dice: lying on its side, pointing the way it fell
@@ -771,6 +875,18 @@ function draw() {
       ctx.fillStyle = '#fff';
       ctx.fillText(t.label, cx, pos.y + s + fs * 0.25);
     }
+    ctx.restore();
+  } };
+  drawTokens(tokens().filter((t) => V.layerOf(t) === 'tokens'));
+  drawScenery('roof');
+  drawPartyUnderRoofs(mine);
+  drawTokens(tokens().filter((t) => V.layerOf(t) === 'gm'));
+  if (roofBox) {
+    const x = Math.min(roofBox.a.x, roofBox.b.x), y = Math.min(roofBox.a.y, roofBox.b.y);
+    const w = Math.abs(roofBox.b.x - roofBox.a.x), h = Math.abs(roofBox.b.y - roofBox.a.y);
+    ctx.save();
+    ctx.fillStyle = '#e8a33d33'; ctx.strokeStyle = '#e8a33d'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]);
+    ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
     ctx.restore();
   }
 

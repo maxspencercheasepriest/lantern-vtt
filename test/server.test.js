@@ -1504,6 +1504,22 @@ test('note folders: make, nest, move, rename, delete; GM layer tokens stay with 
     await emit(gm, 'token:update', { id: sec.id, patch: { layer: 'tokens' } });
     const t2 = (await seen2).tokens.find((t) => t.id === sec.id);
     assert.ok(t2 && !('layer' in t2));
+    // floor, room and roof: a roof over a building, sized in squares, taken off and put back
+    const inside = await emit(gm, 'token:add', { x: 0, y: 0, layer: 'room', owners: ['Portia'] });
+    const roof = await emit(gm, 'token:add', { x: 0, y: 0, size: 6, rows: 4, layer: 'roof' });
+    assert.equal((await emit(pl, 'token:move', { id: inside.id, x: 5, y: 5 })).error, "That's not your token");
+    assert.equal((await emit(pl, 'token:update', { id: roof.id, patch: { lifted: true } })).error, "That's not your token");
+    assert.equal((await emit(pl, 'roofs:set', { lifted: true })).error, 'GM only');
+    const seen3 = next(pl, 'scene');
+    await emit(gm, 'token:update', { id: roof.id, patch: { lifted: true } });
+    const r3 = (await seen3).tokens.find((t) => t.id === roof.id);
+    assert.ok(r3.layer === 'roof' && r3.lifted === true && r3.size === 6 && r3.rows === 4);
+    const seen4 = next(pl, 'scene');
+    assert.equal((await emit(gm, 'roofs:set', { lifted: false })).count, 1);
+    assert.ok(!('lifted' in (await seen4).tokens.find((t) => t.id === roof.id)));
+    const seen5 = next(pl, 'scene');
+    await emit(gm, 'scene:update', { id: (await seen4).id, roofAuto: false });
+    assert.equal((await seen5).roofAuto, false);
   } finally { gm.close(); pl.close(); }
 });
 

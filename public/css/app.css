@@ -87,6 +87,8 @@ body:not(.is-gm) .gm-only { display: none !important; }
 .layer-bar .layer-label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 2px; }
 .layer-bar [data-layer="gm"].active { background: #6b4bb0; border-color: #b58cff; color: #fff; }
 .layer-bar [data-layer="map"].active { background: #3d6b4a; border-color: #6fbf73; color: #fff; }
+.layer-bar [data-layer="room"].active { background: #3d5a7a; border-color: #4fc3f7; color: #fff; }
+.layer-bar [data-layer="roof"].active { background: #7a4a3a; border-color: #e8a33d; color: #fff; }
 body[data-layer="gm"] .stage canvas#map { box-shadow: inset 0 0 0 3px #b58cff55; }
 .toolbar { display: flex; gap: 4px; background: #18181bdd; border: 1px solid var(--line); border-radius: 10px; padding: 4px; backdrop-filter: blur(6px); flex-wrap: wrap; align-items: center; }
 .tool { background: none; border: 1px solid transparent; border-radius: 6px; padding: 5px 10px; cursor: pointer; color: var(--muted); }

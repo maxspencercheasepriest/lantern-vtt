@@ -379,6 +379,12 @@ The date and time in the game's world sit at the bottom right of the map, with t
 
 The GM moves time on (+10 min, +1 hour, +8 hours, +1 day, +1 week, or any amount, backwards too), and the chat tells the table the new date and any events passed on the way. Click a day to add an event (a colour, notes in Markdown, every year, or **secret** so only the GM sees it), or to make it today. ⚙ picks the calendar, sets the date and time, hides the date from the map, or drops the time of day; **Your own calendar** takes your own months, weekdays, moon and year label.
 
+### Investigation board
+
+For mysteries (Call of Cthulhu and the rest): **🕵 Board** next to Campaign opens a cork board. Pin photos, documents, maps, newspaper clippings, handwritten notes and suspect cards (name, who they are, motive, alibi, last seen, and a stamp for what you think: Suspect, Cleared, Missing, Dead, Culprit?). Drag things about, press 🧵 on one thing and click another to tie a string, pick its colour, and click a string to label or cut it. Lantern never says whether a theory is right.
+
+Anyone can start a board and pin things to it. The GM can also keep a **GM only** board (grey, stamped) for the real solution, pin evidence **hidden** (it's on the board for the GM only, dashed blue) and press **👁 Reveal** when the investigators find it, which tells the chat. **🗂 Evidence…** pins one of your handouts, and **⧉** copies anything to another board. Players can move anything and change a suspect's stamp; only whoever pinned something (or the GM) can change its words or take it down.
+
 ### Progress clocks
 
 Any game can use clocks: **Scene tab ▸ Add a progress clock**, or **+** on the clocks panel at the top right of the map. Click a clock to fill a segment, right-click to clear one, and hover for rename, size (4–12), secret and remove. Players see every clock that isn't secret, and the chat says when one fills up.

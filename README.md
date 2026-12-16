@@ -373,6 +373,12 @@ The GM chooses the game when they first open a campaign. The desktop launcher ca
 
 Any sheet type can still be used in any campaign. New sheets just default to the campaign's ruleset.
 
+### The in-game calendar
+
+The date and time in the game's world sit at the bottom right of the map, with the moon's phase and a ★ when something is on today. Click them for the **Calendar**: a month you can page through, events on each day, and what's coming up. Call of Cthulhu games start on Thursday 15 January 1925 on the real calendar (real weekdays, leap years and moon phases); D&D games use the Lantern Reckoning, our own fantasy calendar of twelve 30-day months. Other games can turn it on from **Scene tab ▸ Calendar…**.
+
+The GM moves time on (+10 min, +1 hour, +8 hours, +1 day, +1 week, or any amount, backwards too), and the chat tells the table the new date and any events passed on the way. Click a day to add an event (a colour, notes in Markdown, every year, or **secret** so only the GM sees it), or to make it today. ⚙ picks the calendar, sets the date and time, hides the date from the map, or drops the time of day; **Your own calendar** takes your own months, weekdays, moon and year label.
+
 ### Progress clocks
 
 Any game can use clocks: **Scene tab ▸ Add a progress clock**, or **+** on the clocks panel at the top right of the map. Click a clock to fill a segment, right-click to clear one, and hover for rename, size (4–12), secret and remove. Players see every clock that isn't secret, and the chat says when one fills up.

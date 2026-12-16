@@ -12,7 +12,7 @@ A small, self-hosted virtual tabletop in the spirit of Fantasy Grounds. It has a
 <td><sub>The campaign page: next game, the players, session write-ups.</sub></td>
 </tr></table>
 
-- **Map** – upload any image, line up a grid, drag tokens around (they snap), measure distances, ping spots. The GM gets reveal/cover fog tools and hidden tokens.
+- **Map** – upload any image, line up a grid, drag tokens around (they snap), measure distances, ping spots. The GM gets reveal/cover fog tools and hidden tokens, and map layers: **Floor**, **Room** (a building's insides), **Tokens**, **Roof** and **GM**. Drag over a building on the Roof layer to put a roof on it; players see the roof until the GM takes it off (double-click) or one of their tokens goes inside.
 - **Dice** – server-side secure rolls, with exploding dice, keep-highest/lowest, Cyberpunk RED crits/fumbles and Savage Worlds wild dice. Rolls can go to everyone or to the GM only.
 - **Rulesets** – pick the game per campaign: **D&D 5e**, **Traveller**, **Call of Cthulhu 7e**, **Tales from the Loop**, **Cyberpunk RED**, **Savage Worlds**, **Fate**, **Year Zero**, **2d20**, **Forged in the Dark** (Blades in the Dark) or **Generic**, plus three small fun ones: **Lasers & Feelings**, **Honey Heist** and **Risus**. Some have **settings** on top: Deadlands and Achtung! Cthulhu (Savage Worlds), Achtung! Cthulhu (2d20), Vaesen and Tales from the Loop (Year Zero), Dresden Files (Fate). The ruleset sets the character sheets, how initiative works, the dice shortcuts and the built-in rules.
 - **Character sheets** – one for each ruleset. Every stat, skill and weapon has a roll button. Sheets can be linked to tokens, which then show a health bar.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cleanPath, movePath, isWithin, buildTree, allPaths, ancestorsOf, parentOf, FOLDER_LIMITS } from '../shared/folders.js';
 import { cleanNoteFolders, keepDeepest, cleanNote } from '../campaign.js';
 import { tidyNames } from '../shared/picnames.js';
-import { layerOf, secretToken, isPlayerToken } from '../shared/vision.js';
+import { layerOf, secretToken, isPlayerToken, isScenery, roofOff, LAYERS } from '../shared/vision.js';
 
 test('folder paths are tidied, and can go as deep as you like', () => {
   assert.equal(cleanPath('  Chapter 1 / Arkham //Clues  '), 'Chapter 1/Arkham/Clues');
@@ -51,4 +51,18 @@ test('map layers: the GM layer is secret, scenery is nobody\'s token', () => {
   assert.equal(layerOf({ layer: 'nonsense' }), 'tokens');
   assert.ok(secretToken({ layer: 'gm' }) && secretToken({ hidden: true }) && !secretToken({ layer: 'map' }));
   assert.ok(isPlayerToken({ owners: ['P'] }) && !isPlayerToken({ owners: ['P'], layer: 'gm' }) && !isPlayerToken({ owners: ['P'], layer: 'map' }));
+});
+
+test('floor, room and roof: roofs come off when lifted, or for a player whose token is under one', () => {
+  assert.deepEqual(LAYERS, ['map', 'room', 'tokens', 'roof', 'gm']);
+  assert.ok(isScenery({ layer: 'map' }) && isScenery({ layer: 'room' }) && isScenery({ layer: 'roof' }) && !isScenery({}) && !isScenery({ layer: 'gm' }));
+  assert.ok(!secretToken({ layer: 'room' }) && !secretToken({ layer: 'roof' }));
+  const box = (t) => ({ x: t.x, y: t.y, w: t.size * 70, h: t.rows * 70 });
+  const centre = (t) => [t.x + 35, t.y + 35];
+  const roof = { x: 0, y: 0, size: 5, rows: 4, layer: 'roof' };
+  const outside = { x: 400, y: 0 }, inside = { x: 70, y: 70 };
+  assert.equal(roofOff(roof, {}, [outside], box, centre), false);
+  assert.equal(roofOff(roof, {}, [outside, inside], box, centre), true);
+  assert.equal(roofOff(roof, { roofAuto: false }, [inside], box, centre), false);
+  assert.equal(roofOff({ ...roof, lifted: true }, { roofAuto: false }, [], box, centre), true);
 });

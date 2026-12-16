@@ -30,16 +30,7 @@ export async function drawParts(cv, slots) {
   for (const x of placeSlots(slots, (p) => ({ w: p.w, h: p.h }))) {
     const im = loaded.get(x.part.id);
     if (!im) continue;
-    if (!x.clip) { g.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k); continue; }
-    // only the top of the picture (the shoulders), faded out below, so it blends into the same jacket underneath
-    const t = document.createElement('canvas'); t.width = cv.width; t.height = cv.height;
-    const tg = t.getContext('2d');
-    tg.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k);
-    const top = x.y * k, end = (x.y + x.h * x.clip) * k, f = (end - top) * 0.15;
-    const m = tg.createLinearGradient(0, top, 0, end);
-    m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(1 - f / (end - top), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
-    tg.globalCompositeOperation = 'destination-in'; tg.fillStyle = m; tg.fillRect(0, top, cv.width, end - top);
-    g.drawImage(t, 0, 0);
+    g.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k);
   }
 }
 

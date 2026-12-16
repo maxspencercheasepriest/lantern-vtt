@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lantern VTT</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,600&family=Caveat:wght@500&family=Special+Elite&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/app.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%23e8a33d'/%3E%3C/svg%3E">
 </head>
@@ -50,10 +50,12 @@
           <span class="gm-only sep"></span>
           <span id="layer-bar" class="gm-only layer-bar" role="group" aria-label="Map layers">
             <span class="layer-label" title="Map layers: you can only pick up things on the layer you're working on">Layer</span>
-            <button data-layer="map" class="tool" title="Map layer: scenery and pictures under everything; players see it but can't move it. Drop pictures on the map to add them (1)">Map</button>
-            <button data-layer="tokens" class="tool" title="Token layer: characters, monsters and things players can move (2)">Tokens</button>
-            <button data-layer="gm" class="tool" title="GM layer: only you see it. Hide monsters, traps and notes here, then move them to the token layer (3)">GM</button>
-            <button data-layer="walls" data-tool="walls" class="tool" title="Walls and doors for line of sight (W or 4)">Walls</button>
+            <button data-layer="map" class="tool" title="Floor layer: the ground and floors under everything; players see it but can't move it. Drop pictures on the map to add them (1)">Floor</button>
+            <button data-layer="room" class="tool" title="Room layer: a building's insides (rooms, furniture) over the floor. Players only see it once the roof over it is off (2)">Room</button>
+            <button data-layer="tokens" class="tool" title="Token layer: characters, monsters and things players can move (3)">Tokens</button>
+            <button data-layer="roof" class="tool" title="Roof layer: roofs and ceilings over the rooms, drawn over the tokens. Drag over a building to roof it; double-click a roof to take it off (4)">Roof</button>
+            <button data-layer="gm" class="tool" title="GM layer: only you see it. Hide monsters, traps and notes here, then move them to the token layer (5)">GM</button>
+            <button data-layer="walls" data-tool="walls" class="tool" title="Walls and doors for line of sight (W or 6)">Walls</button>
           </span>
           <label class="tool gm-only fog-quick" title="Fog of war on this scene">Fog
             <select id="fog-mode-quick" aria-label="Fog of war">
@@ -66,6 +68,12 @@
           <button id="sight-preview" class="tool gm-only fog-sight" title="See the map the way the players do">Player view</button>
         </div>
         <div id="fx-opts" class="tool-opts fx-opts" hidden></div>
+        <div id="roof-opts" class="tool-opts gm-only" hidden>
+          <span class="muted small hint">Drag over a building to roof it, or drop a roof picture here. Double-click a roof to take it off; right-click for its settings.</span>
+          <button id="roofs-off" class="btn ghost small-btn" title="Take every roof on this scene off: everyone sees the rooms">All roofs off</button>
+          <button id="roofs-on" class="btn ghost small-btn" title="Put every roof on this scene back">All back on</button>
+          <label class="check" title="A roof comes off on a player's screen while one of their tokens is under it"><input type="checkbox" id="roof-auto" checked> Off for players inside</label>
+        </div>
         <div id="draw-opts" class="tool-opts" hidden>
           <span class="seg">
             <button data-shape="free" title="Pen">✎</button><button data-shape="line" title="Line">╱</button><button data-shape="arrow" title="Arrow">➚</button><button data-shape="rect" title="Rectangle">▭</button><button data-shape="ellipse" title="Circle / ellipse">◯</button><button data-shape="text" title="Text">T</button><button data-shape="erase" title="Eraser: click or drag over drawings">⌫</button>
@@ -353,6 +361,7 @@
         <select id="ruleset" style="width:100%"></select>
         <label id="setting-row" class="f" hidden style="margin-top:6px">Setting <select id="setting" style="width:100%"></select></label>
         <button id="add-clock" class="gm-only" style="margin-top:6px" title="A circle of segments to fill: danger, progress, time running out">⏱ Add a progress clock</button>
+        <button id="open-calendar" class="gm-only" style="margin-top:6px" title="The date and time in the game's world, and events on it">📅 Calendar…</button>
         <p class="muted small" id="ruleset-blurb"></p>
         <h3>Map</h3>
         <div class="row">
@@ -408,7 +417,7 @@
         </div>
 
         <h3>Devices <span class="muted small">— gadgets, Stream Decks, Home Assistant</span></h3>
-        <div class="row wrap"><button class="btn" id="devices-open" type="button">🔌 Devices and the device API…</button></div>
+        <div class="row wrap"><button class="btn" id="devices-open" type="button">🔌 Devices and the device API…</button> <button class="btn" id="connect-open" type="button" title="Home Assistant, web addresses, incoming webhooks">🔗 Connect…</button></div>
 
         <h3>Theme</h3>
         <select id="game-theme" style="width:100%" aria-label="The game's theme"></select>

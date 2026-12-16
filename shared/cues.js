@@ -27,6 +27,7 @@ export const ACTIONS = {
   'lights.flash': { label: 'Flash (lightning, a gunshot…)', group: 'Lights', flash: true },
   'lights.off': { label: 'Lights off', group: 'Lights' },
   'lights.clear': { label: 'Clear the screen glow', group: 'Lights' },
+  'connect.send': { label: 'Send a Connect request (Home Assistant, a web address)', group: 'Connect', request: true },
 };
 
 // effects on top of a colour; the server runs them on the bulbs, the browser draws them on screens
@@ -124,6 +125,7 @@ export function cleanAction(a = {}) {
   if (!def) return null;
   const out = { type: a.type };
   if (def.track) out.track = text(a.track, 32);
+  if (def.request) out.request = text(a.request, 40);
   if (def.look) Object.assign(out, cleanLook(a));
   if (def.flash) { out.color = okHex(a.color, '#ffffff'); out.screen = a.screen !== false; }
   return out;

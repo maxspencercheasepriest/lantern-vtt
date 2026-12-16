@@ -1,7 +1,7 @@
 {
   "name": "lantern-vtt",
   "productName": "Lantern VTT",
-  "version": "0.56.6",
+  "version": "0.60.0",
   "description": "A self-hosted virtual tabletop with video calls, rulesets, combat tracker, notes, built-in rules, a searchable PDF library and GoDice support",
   "author": "Flick",
   "type": "module",
@@ -66,6 +66,8 @@
       "freemusic.js",
       "lights.js",
       "devices.js",
+      "connect.js",
+      "logic.js",
       "examples/**",
       "shared/**",
       "public/**",

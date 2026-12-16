@@ -3,6 +3,7 @@
 // The server runs the cue (cue:run), so it's the same however it was triggered. Also: the mood glow every player
 // sees on the map, and the Hue set-up. Shared rules (combos, actions, looks) live in shared/cues.js.
 import { $, $$, esc, store, call, toast, openWindow, getWindow } from './util.js';
+import { connectRequests } from './connect.js';
 import { ACTIONS, FX, LOOKS, comboOf, comboLabel, clashOf, worksWhileTyping, cleanCue } from '../../shared/cues.js';
 
 let socket;
@@ -103,6 +104,7 @@ function actionText(a) {
   if (!def) return '';
   if (def.track) return `${def.label}: ${trackName(a.track) || '(track gone)'}`;
   if (def.look) return `Lights: <span class="swatch" style="background:${esc(a.color)}"></span>${a.bri}% · ${esc(FX[a.fx])}${a.screen ? ' · screens' : ''}`;
+  if (def.request) return `Connect: ${esc(connectRequests().find((r) => r.id === a.request)?.name || '(request gone)')}`;
   if (def.flash) return `Flash <span class="swatch" style="background:${esc(a.color)}"></span>`;
   return def.label;
 }
@@ -221,6 +223,11 @@ function actionRow(a, i) {
       <select data-f="fx">${Object.entries(FX).map(([k, v]) => `<option value="${k}" ${k === a.fx ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
       <label class="small">Fade <input type="number" data-f="fade" min="0" max="10" step="0.5" value="${a.fade}" class="num">s</label>
       <label class="small"><input type="checkbox" data-f="screen" ${a.screen ? 'checked' : ''}> glow on screens too</label>`;
+  } else if (def.request) {
+    const list = connectRequests();
+    extra = list.length
+      ? `<select data-f="request">${list.map((r) => `<option value="${esc(r.id)}" ${r.id === a.request ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`
+      : '<span class="muted small">Make a request in Scene ▸ Connect… first.</span>';
   } else if (def.flash) {
     extra = `<input type="color" data-f="color" value="${esc(a.color)}" title="Colour">
       <label class="small"><input type="checkbox" data-f="screen" ${a.screen ? 'checked' : ''}> flash screens too</label>`;
@@ -237,6 +244,7 @@ function renderActions() {
     const def = ACTIONS[a.type];
     const out = cleanCue({ actions: [a] }).actions[0] || { type: 'music.toggle' };
     if (def?.track && !tracksOf(def.track).some((t) => t.id === out.track)) out.track = tracksOf(def.track)[0]?.id || '';
+    if (def?.request && !connectRequests().some((r) => r.id === out.request)) out.request = connectRequests()[0]?.id || '';
     return out;
   });
   ol.innerHTML = draft.actions.map(actionRow).join('') || '<li class="muted small">Nothing yet: add something.</li>';

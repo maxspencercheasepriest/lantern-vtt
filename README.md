@@ -12,7 +12,7 @@ A small, self-hosted virtual tabletop in the spirit of Fantasy Grounds. It has a
 <td><sub>The campaign page: next game, the players, session write-ups.</sub></td>
 </tr></table>
 
-- **Map** – upload any image, line up a grid, drag tokens around (they snap), measure distances, ping spots. The GM gets reveal/cover fog tools and hidden tokens.
+- **Map** – upload any image, line up a grid, drag tokens around (they snap), measure distances, ping spots. The GM gets reveal/cover fog tools and hidden tokens, and map layers: **Floor**, **Room** (a building's insides), **Tokens**, **Roof** and **GM**. Drag over a building on the Roof layer to put a roof on it; players see the roof until the GM takes it off (double-click) or one of their tokens goes inside.
 - **Dice** – server-side secure rolls, with exploding dice, keep-highest/lowest, Cyberpunk RED crits/fumbles and Savage Worlds wild dice. Rolls can go to everyone or to the GM only.
 - **Rulesets** – pick the game per campaign: **D&D 5e**, **Traveller**, **Call of Cthulhu 7e**, **Tales from the Loop**, **Cyberpunk RED**, **Savage Worlds**, **Fate**, **Year Zero**, **2d20**, **Forged in the Dark** (Blades in the Dark) or **Generic**, plus three small fun ones: **Lasers & Feelings**, **Honey Heist** and **Risus**. Some have **settings** on top: Deadlands and Achtung! Cthulhu (Savage Worlds), Achtung! Cthulhu (2d20), Vaesen and Tales from the Loop (Year Zero), Dresden Files (Fate). The ruleset sets the character sheets, how initiative works, the dice shortcuts and the built-in rules.
 - **Character sheets** – one for each ruleset. Every stat, skill and weapon has a roll button. Sheets can be linked to tokens, which then show a health bar.
@@ -353,6 +353,20 @@ A **cue** is one key combo that changes several things at once: play a particula
 - **Lights** have a colour, brightness, fade time and an effect: steady, candle flicker, slow pulse, storm (random lightning), alarm, or colour loop. **Flash** is a single burst (lightning, a gunshot). Tick *glow on screens too* and every player's map gets the same colour and effect.
 - **Philips Hue:** in the **Hue lights** tab, **Look for bridges** (or type the bridge's address from the Hue app: Settings ▸ Hue Bridges ▸ ⓘ), press the round button on the bridge, then **Pair** within 30 seconds. Tick which lights Lantern may change. No Hue account is needed: Lantern talks to the bridge on your network, so the computer running Lantern (your desktop app when hosting, or the server) must be on the same network as the bridge. Pairing is kept for every game on that computer; cues are saved with each game.
 
+### Logic: things that happen by themselves
+
+**Library ▸ Logic ▸ Open the logic editor** (GM only) lets you wire up "when this happens, do that" with boxes and lines, a bit like Node-RED. No code: you drag nodes in from the left and join their dots.
+
+- **Triggers** start a flow: dice rolled (any roll, or one with a label), a door opened, closed or tried while locked, a timer, the session beginning (the first person in after 3 hours), the scene changing, a chat command (a player types `/break seal`), or a button only you see.
+- **Checks** send the message down one path or another: a roll's total, crit or fumble; a variable; a random chance; whether something has happened before (this session or ever); who did it.
+- **Actions**: play music or a sound, Hue lights and screen glow, post to chat (to everyone, the GM, or a whisper to whoever set it off), show a handout, move everyone to a scene, unlock, lock, open, close or reveal a door, set a variable (for the campaign, for each player, or just for this run), mark an event, run one of your cues.
+- **Flow**: wait a few seconds or minutes, pick a random path, **Ask the GM** (a Go / Skip card pops up for you), a gate you can open and shut, and **Debug** notes.
+- Changes are a draft until you press **Deploy**, so nothing fires half-built mid-session. Each tab is a flow you can turn off on its own, or set to *Ask me first*. The switch on the Logic tab: **On**, **Paused** (triggers wait until you switch back) or **Off**. **Stop everything** cancels every wait and silences the audio.
+- The **Debug** panel at the bottom shows what ran and why; nodes show a count and their last result. **Variables and events** lets you see and change what's saved. **Export / Import** copies a flow as text.
+- **Templates**: *Cursed door*, *Session opener* and *Haunted room* to start from. Pick a door or a track where a node says *needs:*.
+
+Limits keep a broken flow from running away: 500 steps per trigger, 20 actions a second, 50 waits at once. Players never see your flows.
+
 ## Rulesets
 
 The GM chooses the game when they first open a campaign. The desktop launcher can set it in advance. Change it at any time in the **Scene** tab. It decides:
@@ -372,6 +386,18 @@ The GM chooses the game when they first open a campaign. The desktop launcher ca
 **Forged in the Dark** (the *Blades in the Dark* rules) has a scoundrel sheet and a **crew** sheet. Pick position, effect and bonus dice on the sheet, then roll an action: the card says full success, partial, bad outcome or critical (zero dice rolls two and keeps the lowest). **Resist** buttons roll the attribute and say how much stress to take. The crew sheet tracks tier, rep, heat, wanted level, factions and the engagement roll.
 
 Any sheet type can still be used in any campaign. New sheets just default to the campaign's ruleset.
+
+### The in-game calendar
+
+The date and time in the game's world sit at the bottom right of the map, with the moon's phase and a ★ when something is on today. Click them for the **Calendar**: a month you can page through, events on each day, and what's coming up. Call of Cthulhu games start on Thursday 15 January 1925 on the real calendar (real weekdays, leap years and moon phases); D&D games use the Lantern Reckoning, our own fantasy calendar of twelve 30-day months. Other games can turn it on from **Scene tab ▸ Calendar…**.
+
+The GM moves time on (+10 min, +1 hour, +8 hours, +1 day, +1 week, or any amount, backwards too), and the chat tells the table the new date and any events passed on the way. Click a day to add an event (a colour, notes in Markdown, every year, or **secret** so only the GM sees it), or to make it today. ⚙ picks the calendar, sets the date and time, hides the date from the map, or drops the time of day; **Your own calendar** takes your own months, weekdays, moon and year label.
+
+### Investigation board
+
+For mysteries (Call of Cthulhu and the rest): **🕵 Board** next to Campaign opens a cork board. Pin photos, documents, maps, newspaper clippings, handwritten notes and suspect cards (name, who they are, motive, alibi, last seen, and a stamp for what you think: Suspect, Cleared, Missing, Dead, Culprit?). Drag things about, press 🧵 on one thing and click another to tie a string, pick its colour, and click a string to label or cut it. Lantern never says whether a theory is right.
+
+Anyone can start a board and pin things to it. The GM can also keep a **GM only** board (grey, stamped) for the real solution, pin evidence **hidden** (it's on the board for the GM only, dashed blue) and press **👁 Reveal** when the investigators find it, which tells the chat. **🗂 Evidence…** pins one of your handouts, and **⧉** copies anything to another board. Players can move anything and change a suspect's stamp; only whoever pinned something (or the GM) can change its words or take it down.
 
 ### Progress clocks
 
@@ -565,6 +591,17 @@ action:
 **Stream Deck (Bitfocus Companion):** add the *Generic HTTP* connection, and give each button a POST to the commands address with a body like `{"action":"next"}`.
 
 **An ESP32 or Cardputer:** read `/state` every couple of seconds with `HTTPClient` and ArduinoJson, or keep `/events` open and handle each `data:` line; send commands with an HTTP POST. Use the computer's address on your network (the window shows it), not `localhost`.
+
+### Lantern Connect (Home Assistant and web addresses)
+
+**Scene tab ▸ 🔗 Connect…** links your game to things outside it, with no code:
+
+- **Connections:** your Home Assistant (its address and a long-lived access token from your HA profile page), or any web address that takes JSON (Node-RED, a Discord webhook). Keys are kept on the server, locked, and never shown again.
+- **Sending:** a request goes out when something happens at the table (a public roll, maybe only a critical; a scene change; combat starting), from a cue, or with **Send test**. The JSON body has blanks like `{{roll.total}}` and `{{scene.name}}`. Ready-made ones: every roll as a `lantern_roll` event in Home Assistant, HA scenes following the map, crits flashing a light, combat turning a light red, rolls posted to Discord. For Home Assistant, **Pick a service…** and **Pick a light or scene…** list your house's own.
+- **Listening:** incoming webhooks are secret addresses that Home Assistant (a RESTful Command), a doorbell button or Node-RED can call with JSON to post to chat, run a cue, show a handout or move the players to a scene.
+- **Log:** the last 200 sends and arrivals, with the answers.
+
+Only what every player can see is sent. Home Assistant's lock and alarm services are hidden unless you allow them. Lantern makes the requests from the computer hosting the game, so that computer has to reach your Home Assistant; on a shared server (Lantern Plus), addresses on the server's own network are refused for everyone but its admins, so your HA needs an address on the internet (Home Assistant Link, or a tunnel of your own).
 
 ### Handouts
 

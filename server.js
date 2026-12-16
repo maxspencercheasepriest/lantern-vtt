@@ -33,9 +33,12 @@ import { cleanDiceStyle, FINISHES, materialsIn, cleanDiceSets } from './shared/d
 import { cleanTokenLib } from './shared/tokenstyle.js';
 import { sortArt, cleanArtIndex, MAX_ART as ART_MAX, MAX_COLLECTIONS as ART_COLLECTIONS } from './shared/tokenart.js';
 import { okTheme } from './shared/themes.js';
+import * as CAL from './shared/calendar.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { HueLights } from './lights.js';
+import { Connect, hookId } from './connect.js';
+import { cleanConnect, cleanConnection, cleanRequest, cleanHook, sampleEvent, haServices, haEntities, fillText, LIMITS as CONNECT_LIMITS, KINDS as CONNECT_KINDS, EVENTS as CONNECT_EVENTS, BLANKS as CONNECT_BLANKS, OPS as CONNECT_OPS, HOOK_ACTIONS, TEMPLATES as CONNECT_TEMPLATES, METHODS as CONNECT_METHODS, AUTHS as CONNECT_AUTHS } from './shared/connect.js';
 import { DeviceHub, rollView, combatView, partyView, clocksView, cleanWebhooks, ACTIONS as DEVICE_ACTIONS } from './devices.js';
 import { buildRecap, sessionDays, defaultDay, cleanRecap } from './shared/recap.js';
 import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
@@ -47,6 +50,7 @@ import { GamePlugins, zipFolder } from './plugins.js';
 import { cleanOutcome, pluginRuleset, isPluginRuleset, keyOfRuleset } from './shared/plugin.js';
 import { cleanTable, rollTable, finder, TABLE_LIMITS } from './shared/gmtables.js';
 import { NPC_LIMITS } from './shared/npcsheet.js';
+import { cleanBoard, cleanItem, cleanLink, cleanBoards, boardFor, boardsFor, dropItem, copyItem, BOARD_LIMITS } from './shared/board.js';
 import { builtinTables, builtinTable, campaignPack } from './shared/gmlib/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -152,6 +156,18 @@ export function startServer(opts = {}) {
   // The core runs on its own (desktop app, npm start). An add-on can take over who's joining, add pages and
   // routes, socket events and browser scripts: see the hooks below (addon.setup / join / socket / playTime / stop).
   const addon = opts.addon || null;
+  // ---------- Lantern Connect (connect.js): requests out to Home Assistant and web addresses, webhooks in ----------
+  // Who may use it and reach this computer's own network: the add-on decides (Lantern Plus: admins only for local
+  // addresses). With no add-on the host is the GM on their own computer, so everything is allowed.
+  const connectPolicy = (name) => (addon?.connectPolicy ? addon.connectPolicy(name) : addon ? { use: true, local: false } : { use: true, local: true });
+  const connectHub = new Connect(DATA_DIR, { log: (m) => log(m), policy: connectPolicy, ...(opts.connectRequest && { request: opts.connectRequest }), ...(opts.connectLookup && { lookup: opts.connectLookup }) });
+  { // every device API event also goes to Connect's subscriptions (only what every player can see)
+    const emitRaw = devices.emit.bind(devices);
+    devices.emit = (room, type, data = {}) => {
+      emitRaw(room, type, data);
+      if (type !== 'hello' && room?.connect) connectHub.event(room, { type, at: Date.now(), game: room.id, title: normalPage(room.page).title || room.id, ...data });
+    };
+  }
   const safeEqual = (a, b) => {
     const x = Buffer.from(String(a)), y = Buffer.from(String(b));
     return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -239,7 +255,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, logic }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, logic: logic ? { ...logic } : undefined });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar, connect, boards, logic }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar: calendar || undefined, connect: connect && { ...connect }, boards, logic: logic ? { ...logic } : undefined });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -259,6 +275,9 @@ export function startServer(opts = {}) {
     room.tables = Array.isArray(room.tables) ? room.tables : [];
     room.npcs = Array.isArray(room.npcs) ? room.npcs : [];
     room.noteFolders = cleanNoteFolders(room.noteFolders);
+    room.connect = cleanConnect(room.connect || {});
+    room.calendar = room.calendar ? CAL.cleanCalendar(room.calendar, room.settings?.ruleset) : null; // null = the ruleset's default, until the GM changes it
+    room.boards = cleanBoards(room.boards, uid);
     room.logic = cleanLogic(room.logic); // the logic editor's flows, variables and waiting runs (logic.js)
     // 0.14 shared whole collections ('all' or [names]); now it's page by page. Rebuild from the "shown" cards in chat.
     for (const [coll, v] of Object.entries(room.propShares)) {
@@ -516,10 +535,40 @@ export function startServer(opts = {}) {
     const on = room.settings.ruleset === 'traveller';
     for (const s of room.sockets) s.emit('market', on ? marketFull(room, !!s.data?.isGM) : null);
   }
+  // investigation boards (shared/board.js): everyone gets the shared ones without hidden evidence; GMs get all
+  function sendBoards(room) {
+    for (const s of room.sockets) if (!s.data?.display) s.emit('boards', boardsFor(room.boards, !!s.data?.isGM));
+  }
+  function sendBoard(room, board) {
+    for (const s of room.sockets) {
+      if (s.data?.display) continue;
+      const b = boardFor(board, !!s.data?.isGM);
+      if (b) s.emit('board', b);
+    }
+  }
   const clocksFor = (room, isGM) => (room.clocks || []).filter((c) => isGM || !c.secret);
   function sendClocks(room) {
     for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
     devices.changed(room, 'clocks', clocksView(room.clocks));
+  }
+  // the in-game calendar: the ruleset's default until the GM changes something (then it's kept in room.calendar)
+  const calendarOf = (room) => room.calendar || CAL.defaultCalendar(room.settings.ruleset);
+  const keepCalendar = (room) => (room.calendar ||= CAL.cleanCalendar(calendarOf(room), room.settings.ruleset));
+  function sendCalendar(room) {
+    const cal = calendarOf(room);
+    for (const s of room.sockets) s.emit('calendar', CAL.calendarFor(cal, !!s.data?.isGM));
+  }
+  /** Chat lines for a date change: the new date, then events passed on the way (secret ones to the GM only). */
+  function announceDate(room, cal, from, lead) {
+    const when = `${CAL.formatDate(cal, cal.day)}${cal.showTime ? `, ${CAL.formatTime(cal.minute)}` : ''}`;
+    postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `📅 ${lead}It is now ${when}.` });
+    const hits = CAL.eventsBetween(cal, from, cal.day).slice(0, 12);
+    for (const secret of [false, true]) {
+      const list = hits.filter((h) => h.event.secret === secret);
+      if (!list.length) continue;
+      const lines = list.map((h) => `• ${CAL.formatDate(cal, h.day, { short: true })}: ${h.event.title}`).join('\n');
+      postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: secret ? 'gm' : 'all', to: [], text: `📅 ${secret ? 'Secret events' : 'On the calendar'}:\n${lines}` });
+    }
   }
   // table displays (TVs and second screens): their size in inches, for the GM's frame on the map
   const displaysOf = (room) => [...room.sockets].filter((s) => s.data?.display).map((s) => ({ id: s.id, ...(s.data.size || {}) }));
@@ -588,6 +637,13 @@ export function startServer(opts = {}) {
           room.mood = null; sendMood(room);
           break;
         case 'lights.clear': room.mood = null; sendMood(room); break;
+        case 'connect.send': {
+          const req = room.connect?.requests.find((r) => r.id === act.request);
+          if (!req) { misses.push('Connect: the request has gone'); break; }
+          const r = await connectHub.send(room, req, { type: 'cue', at: now, game: room.id, title: normalPage(room.page).title || room.id, name: cue.name || '', cue: { name: cue.name || '' } }, { why: `cue ${cue.name || ''}`.trim() });
+          if (!r.ok) misses.push(`Connect: ${req.name}: ${r.error || `answered ${r.status}`}`);
+          break;
+        }
         default: break;
       }
     }
@@ -715,7 +771,7 @@ export function startServer(opts = {}) {
         // secret rolls don't touch anything the players can see
         if (m.visibility === 'all') {
           for (const t of sc.tokens) {
-            if (V.secretToken(t) || t.layer === 'map') continue;
+            if (V.secretToken(t) || V.isScenery(t)) continue;
             const half = (t.size * g) / 2, cx = t.x + half, cy = t.y + half;
             if (cx < rect.x - half || cx > rect.x + rect.w + half || cy < rect.y - half || cy > rect.y + rect.h + half) continue;
             const [x, y] = U(cx, cy), r = (half * 0.92) / s;
@@ -806,14 +862,16 @@ export function startServer(opts = {}) {
     const out = { ...existing };
     if ('x' in t) out.x = num(t.x, existing.x ?? 0);
     if ('y' in t) out.y = num(t.y, existing.y ?? 0);
-    if ('size' in t) out.size = num(t.size, 1, 0.25, 20);
+    if ('size' in t) out.size = num(t.size, 1, 0.25, 40);
     if ('label' in t) out.label = str(t.label, 40);
     if ('color' in t) out.color = okColor(t.color) || '#c0392b';
     if ('image' in t) out.image = t.image === null ? null : okImage(t.image);
     if ('framed' in t) out.framed = !!t.framed; // a token designer token: its own rim
     if ('hidden' in t) out.hidden = !!t.hidden;
     if ('locked' in t) out.locked = !!t.locked;
-    if ('layer' in t) out.layer = t.layer === 'map' || t.layer === 'gm' ? t.layer : undefined; // map layers: see shared/vision.js
+    if ('layer' in t) out.layer = V.LAYERS.includes(t.layer) && t.layer !== 'tokens' ? t.layer : undefined; // map layers: see shared/vision.js
+    if ('lifted' in t) { if (t.lifted) out.lifted = true; else delete out.lifted; } // a roof taken off (players see the rooms under it)
+    if ('rows' in t) { if (t.rows == null) delete out.rows; else out.rows = num(t.rows, 1, 0.25, 40); } // scenery: height in squares (else the picture's shape)
     if ('owners' in t) out.owners = (Array.isArray(t.owners) ? t.owners : []).map((o) => cleanName(o)).filter(Boolean).slice(0, 20);
     if ('sheetId' in t) out.sheetId = typeof t.sheetId === 'string' ? t.sheetId.slice(0, 32) : null;
     if ('fallen' in t) { if (t.fallen == null || t.fallen === false) delete out.fallen; else out.fallen = num(t.fallen, 0); }
@@ -1431,6 +1489,80 @@ export function startServer(opts = {}) {
       }
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
+  // ----- Lantern Connect: incoming webhooks. The address's last part is the secret; JSON only, 64 KB, 30 per 10 s -----
+  app.options('/api/connect/:room/in/:hook', devCors);
+  app.post('/api/connect/:room/in/:hook', devCors, express.json({ limit: '64kb', type: () => true }), async (req, res) => {
+    const id = String(req.params.room || '').toLowerCase();
+    if (!okRoomId(id) || !(rooms.has(id) || fs.existsSync(path.join(ROOMS_DIR, `${id}.json`)))) return res.status(404).json({ error: 'No such webhook' });
+    const room = getRoom(id);
+    const want = String(req.params.hook || '');
+    const hook = (room.connect?.hooks || []).find((h) => safeEqual(h.id, want));
+    if (!hook) return res.status(404).json({ error: 'No such webhook' });
+    if (!hook.enabled) return res.status(409).json({ error: 'That webhook is switched off' });
+    const now = Date.now();
+    room.hookRate = (room.hookRate || []).filter((t) => now - t < 10e3);
+    if (room.hookRate.length >= CONNECT_LIMITS.hookRate) return res.status(429).json({ error: 'Too many calls: slow down' });
+    room.hookRate.push(now);
+    const data = req.body && typeof req.body === 'object' ? req.body : {};
+    const entry = { at: now, dir: 'in', name: hook.name, why: hook.action.kind, ok: true, answer: JSON.stringify(data).slice(0, 300) };
+    try {
+      await runHookAction(room, hook, data);
+    } catch (e) { entry.ok = false; entry.error = String(e.message).slice(0, 300); }
+    connectHub.note(room, entry); save(room);
+    devices.emit(room, 'webhook', { hook: hook.name, data });
+    res.status(entry.ok ? 200 : 400).json(entry.ok ? { ok: true } : { error: entry.error });
+  });
+  /** What an incoming webhook does at the table. Blanks in its chat line come from the call: {{data.who}}. */
+  async function runHookAction(room, hook, data) {
+    const a = hook.action;
+    const ev = { type: 'webhook', hook: hook.name, data, game: room.id };
+    const find = (list, ref) => (list || []).find((x) => x.id === ref || String(x.name || '').toLowerCase() === String(ref).toLowerCase());
+    switch (a.kind) {
+      case 'chat': case 'gmchat': {
+        const text = str(fillText(a.text, ev), 500).trim();
+        if (text) postMessage(room, { kind: 'text', from: hook.name, color: colorFor(hook.name), isGM: true, text, visibility: a.kind === 'gmchat' ? 'gm' : 'all' });
+        break;
+      }
+      case 'cue': {
+        const cue = find(cleanCues(room.cues, uid), a.ref);
+        if (!cue) throw new Error('Its cue has been deleted');
+        await runCue(room, cue); break;
+      }
+      case 'handout': {
+        const h = find(room.handouts, a.ref);
+        if (!h) throw new Error('Its handout has been deleted');
+        if (!h.shown) { h.shown = true; for (const so of room.sockets) if (so.data?.isGM) so.emit('handouts', room.handouts); }
+        devices.emit(room, 'handout', { handout: { caption: h.name, image: h.image } });
+        postMessage(room, { kind: 'handout', from: hook.name, color: colorFor(hook.name), isGM: true, image: h.image, caption: h.name, width: h.width, height: h.height });
+        break;
+      }
+      case 'scene': {
+        const sc = find(room.scenes, a.ref);
+        if (!sc) throw new Error('Its scene has been deleted');
+        if (room.activeScene !== sc.id) {
+          room.activeScene = sc.id;
+          room.sceneLog = Array.isArray(room.sceneLog) ? room.sceneLog : [];
+          room.sceneLog.push({ id: sc.id, name: str(sc.name, 80), at: Date.now() });
+          devices.emit(room, 'scene', { scene: { id: sc.id, name: sc.name } });
+          updateExplored(sc); sendScene(room); sendSceneList(room);
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+  /** Connect's state for the GM's page: never the keys themselves. */
+  const connectFor = (room) => {
+    const cx = room.connect;
+    return {
+      connections: cx.connections.map((c) => ({ ...c, hasSecret: !!cx.secrets[c.id] })),
+      requests: cx.requests, hooks: cx.hooks, log: cx.log.slice(-100),
+      policy: null,
+    };
+  };
+  const sendConnect = (room) => { for (const s of room.sockets) if (s.data?.isGM) s.emit('connect:state', { ...connectFor(room), policy: connectHub.policySafe(s.data.name) }); };
+  connectHub.onLog = (room, entry) => { for (const s of room.sockets) if (s.data?.isGM) s.emit('connect:log', entry); };
+
   /** Where gadgets on the network can reach this server (its LAN addresses on this port). */
   const lanUrls = () => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${PORT}`).slice(0, 4);
 
@@ -1881,9 +2013,11 @@ export function startServer(opts = {}) {
       socket.emit('props', propsFor(room, me()), { maker: addon?.propMaker === true });
       if (me().isGM) socket.emit('handouts', room.handouts || []);
       if (me().isGM) socket.emit('gmlib', { tables: room.tables, npcs: room.npcs });
-      if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); socket.emit('displays', displaysOf(room)); }
+      if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('connect:state', { ...connectFor(room), policy: connectHub.policySafe(me().name) }); socket.emit('lights', lights.status()); socket.emit('displays', displaysOf(room)); }
       if (room.mood) socket.emit('mood', room.mood);
       socket.emit('clocks', clocksFor(room, me().isGM));
+      socket.emit('calendar', CAL.calendarFor(calendarOf(room), me().isGM));
+      if (!display) socket.emit('boards', boardsFor(room.boards, me().isGM));
       if (room.settings.ruleset === 'traveller') socket.emit('market', marketFull(room, me().isGM));
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
@@ -2009,6 +2143,7 @@ export function startServer(opts = {}) {
       if ('name' in p) sc.name = str(p.name, 60).trim() || sc.name;
       if ('playerDraw' in p) sc.playerDraw = !!p.playerDraw;
       if ('dice' in p) sc.dice = ['screen', 'table', 'off'].includes(p.dice) ? p.dice : 'screen';
+      if ('roofAuto' in p) { if (p.roofAuto === false) sc.roofAuto = false; else delete sc.roofAuto; } // a roof lifts for a player whose token is under it
       scenesChanged(); ok(ack);
     }));
     socket.on('scene:duplicate', gmOnly((p, ack) => {
@@ -2356,6 +2491,13 @@ export function startServer(opts = {}) {
       updateExplored(sc);
       sendScene(room); save(room); ok(ack);
     }));
+    // roofs (the Roof layer): lift or put back every roof on the scene you're looking at
+    socket.on('roofs:set', gmOnly((p, ack) => {
+      const sc = sceneOf(room, me());
+      let n = 0;
+      for (const t of sc.tokens) if (V.layerOf(t) === 'roof') { if (p.lifted) t.lifted = true; else delete t.lifted; n++; }
+      sendScene(room); save(room); ok(ack, { count: n });
+    }));
     socket.on('token:remove', gmOnly((p, ack) => {
       for (const sc of room.scenes) sc.tokens = sc.tokens.filter((t) => t.id !== p.id);
       sendScene(room); sendSceneList(room); save(room); ok(ack);
@@ -2601,7 +2743,57 @@ export function startServer(opts = {}) {
       if ('soundOn' in p) room.settings.soundOn = p.soundOn === 'gm' ? 'gm' : 'all';
       // the game's theme: artwork round the map, on the campaign page (and the matching dice in the Dice tab)
       if ('theme' in p) { const t = okTheme(p.theme); if (t === 'none') delete room.settings.theme; else room.settings.theme = t; }
-      sendSettings(room); sendMarket(room); save(room); ok(ack);
+      sendSettings(room); sendMarket(room); if (!room.calendar) sendCalendar(room); save(room); ok(ack);
+    }));
+
+    // ----- the in-game calendar (GM): the world's date and time, and events on it -----
+    socket.on('calendar:set', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      const from = cal.day;
+      if ('kind' in p && CAL.KINDS[p.kind] && p.kind !== cal.kind) {
+        const was = cal.kind;
+        cal.kind = p.kind;
+        if (p.kind === 'custom') cal.def = CAL.cleanDef(p.def || CAL.FANTASY); else delete cal.def;
+        // a date in one calendar means nothing in another: start at that kind's usual date unless one is given
+        // (fantasy and custom both count from year 0, so the day carries over between them)
+        if (!('day' in p) && !('date' in p) && (p.kind === 'gregorian' || was === 'gregorian')) {
+          const d = CAL.defaultCalendar(p.kind === 'gregorian' ? (room.settings.ruleset === 'coc7' ? 'coc7' : '') : 'dnd5e');
+          cal.day = p.kind === 'custom' ? CAL.dayFrom(cal, { year: 1, month: 0, date: 1 }) : d.day;
+        }
+      }
+      if (p.def && cal.kind === 'custom') cal.def = CAL.cleanDef(p.def);
+      if (p.date && typeof p.date === 'object') cal.day = CAL.dayFrom(cal, p.date);
+      else if ('day' in p) cal.day = Math.round(num(p.day, cal.day, -4e6, 4e6));
+      if ('minute' in p) cal.minute = Math.round(num(p.minute, cal.minute, 0, CAL.DAY_MINUTES - 1));
+      if ('show' in p) cal.show = !!p.show;
+      if ('showTime' in p) cal.showTime = !!p.showTime;
+      if (p.announce && (cal.day !== from || 'minute' in p)) announceDate(room, cal, cal.day - 1, ''); // a jump: just the new day's events
+      sendCalendar(room); save(room); ok(ack, { day: cal.day, minute: cal.minute });
+    }));
+    socket.on('calendar:advance', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      const minutes = Math.round(num(p.days, 0, -36500, 36500)) * CAL.DAY_MINUTES + Math.round(num(p.minutes, 0, -525600, 525600));
+      if (!minutes) throw new Error('Pick how much time passes');
+      const from = cal.day;
+      Object.assign(cal, CAL.advance(cal, { minutes }));
+      const span = CAL.spanText(minutes);
+      if (!p.quiet) announceDate(room, cal, from, minutes > 0 ? `${span[0].toUpperCase()}${span.slice(1)} ${/^(1|a) [a-z]+$/.test(span) ? 'passes' : 'pass'}. ` : `The calendar goes back ${span}. `);
+      sendCalendar(room); save(room); ok(ack, { day: cal.day, minute: cal.minute });
+    }));
+    socket.on('calendar:event:save', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      const i = p.id ? cal.events.findIndex((e) => e.id === p.id) : -1;
+      if (p.id && i < 0) throw new Error('That event has gone');
+      if (i < 0 && cal.events.length >= CAL.MAX_EVENTS) throw new Error(`That’s ${CAL.MAX_EVENTS} events: remove some first`);
+      const ev = CAL.cleanEvent({ ...p, id: undefined }, i >= 0 ? cal.events[i] : {}, uid);
+      if (i >= 0) cal.events[i] = ev; else cal.events.push(ev);
+      cal.events.sort((a, b) => a.day - b.day);
+      sendCalendar(room); save(room); ok(ack, { id: ev.id });
+    }));
+    socket.on('calendar:event:delete', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      cal.events = cal.events.filter((e) => e.id !== p.id);
+      sendCalendar(room); save(room); ok(ack);
     }));
 
     // ----- Traveller's market -----
@@ -2694,6 +2886,100 @@ export function startServer(opts = {}) {
     socket.on('clocks:delete', gmOnly((p, ack) => {
       room.clocks = (room.clocks || []).filter((c) => c.id !== p.id);
       sendClocks(room); save(room); ok(ack);
+    }));
+
+    // ----- investigation boards: pinned clues, string and theories. Lantern never says whether a theory is right. -----
+    const boardOf = (id) => {
+      const b = (room.boards || []).find((x) => x.id === id);
+      if (!b || (b.kind === 'gm' && !me().isGM)) throw new Error('That board has gone');
+      return b;
+    };
+    const itemOf = (b, id) => {
+      const it = b.items.find((x) => x.id === id);
+      if (!it || (it.hidden && !me().isGM)) throw new Error('That has come off the board');
+      return it;
+    };
+    const mineOrGM = (x) => me().isGM || x.by === me().name;
+    socket.on('board:add', guard((p, ack) => {
+      room.boards ||= [];
+      if (room.boards.length >= BOARD_LIMITS.boards) throw new Error(`A campaign can have ${BOARD_LIMITS.boards} boards. Delete one first`);
+      if (p.kind === 'gm' && !me().isGM) throw new Error('Only the GM has a private board');
+      const b = cleanBoard(p, {}, { id: uid(), by: me().name });
+      room.boards.push(b);
+      sendBoards(room); save(room); ok(ack, { id: b.id });
+    }));
+    socket.on('board:update', guard((p, ack) => {
+      const b = boardOf(p.id);
+      if (!mineOrGM(b)) throw new Error('Only the GM or whoever made it can rename this board');
+      if ('kind' in p && !me().isGM) throw new Error('Only the GM can make a board private');
+      const was = b.kind;
+      Object.assign(b, cleanBoard(p, b));
+      if (was !== b.kind) sendBoards(room); else sendBoard(room, b);
+      save(room); ok(ack);
+    }));
+    socket.on('board:delete', guard((p, ack) => {
+      const b = boardOf(p.id);
+      if (!mineOrGM(b)) throw new Error('Only the GM or whoever made it can take this board down');
+      room.boards = room.boards.filter((x) => x !== b);
+      sendBoards(room); save(room); ok(ack);
+    }));
+    socket.on('board:item:add', guard((p, ack) => {
+      const b = boardOf(p.board);
+      if (b.items.length >= BOARD_LIMITS.items) throw new Error(`That board is full (${BOARD_LIMITS.items} things). Use another board`);
+      const it = cleanItem(p.item || {}, {}, { id: uid(), by: me().name, isGM: me().isGM && b.kind === 'shared' });
+      b.items.push(it);
+      sendBoard(room, b); save(room); ok(ack, { id: it.id });
+    }));
+    socket.on('board:item:update', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const it = itemOf(b, p.id);
+      const was = it.hidden;
+      Object.assign(it, cleanItem(p.item || {}, it, { isGM: me().isGM && b.kind === 'shared', canEdit: mineOrGM(it) }));
+      if (was && !it.hidden && b.kind === 'shared') {
+        postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `📌 New evidence on the board “${b.name}”: ${it.title || 'something to look at'}.` });
+      }
+      sendBoard(room, b); save(room); ok(ack);
+    }));
+    socket.on('board:item:delete', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const it = itemOf(b, p.id);
+      if (!mineOrGM(it)) throw new Error('Only the GM or whoever pinned it can take that down');
+      dropItem(b, it.id);
+      sendBoard(room, b); save(room); ok(ack);
+    }));
+    // the GM copies something to another board (from the private solution board to the players', hidden or not)
+    socket.on('board:item:copy', gmOnly((p, ack) => {
+      const from = boardOf(p.board), to = boardOf(p.to);
+      const it = itemOf(from, p.id);
+      if (to.items.length >= BOARD_LIMITS.items) throw new Error('That board is full');
+      const copy = copyItem(it, { id: uid(), by: me().name, hidden: to.kind === 'shared' && p.hidden !== false });
+      to.items.push(copy);
+      sendBoard(room, to); save(room); ok(ack, { id: copy.id });
+    }));
+    socket.on('board:link:add', guard((p, ack) => {
+      const b = boardOf(p.board);
+      if (b.links.length >= BOARD_LIMITS.links) throw new Error('That board has as much string as it can take');
+      itemOf(b, p.link?.a); itemOf(b, p.link?.b);
+      const l = cleanLink(p.link || {}, {}, b, { id: uid(), by: me().name });
+      b.links.push(l);
+      sendBoard(room, b); save(room); ok(ack, { id: l.id });
+    }));
+    socket.on('board:link:update', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const l = b.links.find((x) => x.id === p.id);
+      if (!l) throw new Error('That string has gone');
+      itemOf(b, l.a); itemOf(b, l.b);
+      Object.assign(l, cleanLink(p.link || {}, l, b));
+      sendBoard(room, b); save(room); ok(ack);
+    }));
+    socket.on('board:link:delete', guard((p, ack) => {
+      const b = boardOf(p.board);
+      const l = b.links.find((x) => x.id === p.id);
+      if (!l) throw new Error('That string has gone');
+      itemOf(b, l.a); itemOf(b, l.b);
+      if (!mineOrGM(l)) throw new Error('Only the GM or whoever tied it can cut that string');
+      b.links = b.links.filter((x) => x !== l);
+      sendBoard(room, b); save(room); ok(ack);
     }));
 
     // ----- 2d20's Momentum (the players', up to 6) and Threat (the GM's), shown to everyone -----
@@ -3175,6 +3461,87 @@ export function startServer(opts = {}) {
       devices.emit(room, 'hello', { test: true, from: me().name, state: stateFor(room) });
       await Promise.all((room.webhooks || []).map((w) => devices.queue.get(w.url)).filter(Boolean));
       ok(ack, { sent: (room.webhooks || []).length, listening: devices.listeners(room.id) });
+    }));
+
+    // ----- Lantern Connect (GM): connections, requests, incoming webhooks, test, log -----
+    const cx = () => room.connect;
+    const mayConnect = () => { if (!connectHub.policySafe(me().name).use) throw new Error('Connect is switched off for you on this server'); };
+    socket.on('connect:get', gmOnly((p, ack) => ok(ack, {
+      ...connectFor(room), policy: connectHub.policySafe(me().name),
+      kinds: CONNECT_KINDS, events: CONNECT_EVENTS, blanks: CONNECT_BLANKS, ops: CONNECT_OPS, hookActions: HOOK_ACTIONS, templates: CONNECT_TEMPLATES, methods: CONNECT_METHODS, auths: CONNECT_AUTHS,
+    })));
+    socket.on('connect:connection:save', gmOnly(async (p, ack) => {
+      mayConnect();
+      const list = cx().connections;
+      const old = list.find((c) => c.id === p.connection?.id);
+      if (!old && list.length >= CONNECT_LIMITS.connections) throw new Error(`That's the limit of ${CONNECT_LIMITS.connections} connections`);
+      const c = cleanConnection(p.connection || {}, old || {});
+      c.by = me().name; // whoever saves it last is who it's checked against
+      try { await connectHub.check(new URL(c.url), c.by); } catch (e) { if (/network|switched off/.test(e.message)) throw e; } // an address that's offline right now is fine
+      if (old) Object.assign(old, c); else list.push(c);
+      if (typeof p.secret === 'string' && p.secret.trim()) cx().secrets[c.id] = connectHub.seal(p.secret.trim().slice(0, 2000));
+      if (p.clearSecret) delete cx().secrets[c.id];
+      sendConnect(room); save(room); ok(ack, { id: c.id });
+    }));
+    socket.on('connect:connection:delete', gmOnly((p, ack) => {
+      const id = str(p.id, 40);
+      cx().connections = cx().connections.filter((c) => c.id !== id);
+      cx().requests = cx().requests.filter((r) => r.connection !== id);
+      delete cx().secrets[id];
+      sendConnect(room); save(room); ok(ack);
+    }));
+    socket.on('connect:request:save', gmOnly((p, ack) => {
+      mayConnect();
+      const list = cx().requests;
+      const old = list.find((r) => r.id === p.request?.id);
+      if (!old && list.length >= CONNECT_LIMITS.requests) throw new Error(`That's the limit of ${CONNECT_LIMITS.requests} requests`);
+      const r = cleanRequest(p.request || {}, old || {}, cx().connections);
+      if (old) Object.assign(old, r); else list.push(r);
+      sendConnect(room); save(room); ok(ack, { id: r.id });
+    }));
+    socket.on('connect:request:delete', gmOnly((p, ack) => {
+      cx().requests = cx().requests.filter((r) => r.id !== str(p.id, 40));
+      sendConnect(room); save(room); ok(ack);
+    }));
+    socket.on('connect:test', gmOnly(async (p, ack) => {
+      mayConnect();
+      // a saved request, or the editor's draft; the event is a sample one (or the last real roll)
+      const draft = p.request ? cleanRequest(p.request, {}, cx().connections) : cx().requests.find((r) => r.id === p.id);
+      if (!draft) throw new Error('No such request');
+      const type = draft.on[0]?.type || 'roll';
+      let ev = sampleEvent(type);
+      ev = { ...ev, game: room.id, title: normalPage(room.page).title || room.id };
+      ok(ack, await connectHub.send(room, { ...draft, name: `${draft.name} (test)` }, ev, { test: true, why: 'Send test' }));
+    }));
+    socket.on('connect:hook:save', gmOnly((p, ack) => {
+      mayConnect();
+      const list = cx().hooks;
+      const old = list.find((h) => h.id === p.hook?.id);
+      if (!old && list.length >= CONNECT_LIMITS.hooks) throw new Error(`That's the limit of ${CONNECT_LIMITS.hooks} webhooks`);
+      const h = cleanHook(p.hook || {}, old || { id: hookId() });
+      if (old) Object.assign(old, h); else list.push(h);
+      sendConnect(room); save(room); ok(ack, { id: h.id });
+    }));
+    socket.on('connect:hook:address', gmOnly((p, ack) => { // a new secret address: the old one stops working
+      const h = cx().hooks.find((x) => x.id === str(p.id, 40));
+      if (!h) throw new Error('No such webhook');
+      h.id = hookId();
+      sendConnect(room); save(room); ok(ack, { id: h.id });
+    }));
+    socket.on('connect:hook:delete', gmOnly((p, ack) => {
+      cx().hooks = cx().hooks.filter((h) => h.id !== str(p.id, 40));
+      sendConnect(room); save(room); ok(ack);
+    }));
+    socket.on('connect:log:clear', gmOnly((p, ack) => { cx().log = []; sendConnect(room); save(room); ok(ack); }));
+    // Home Assistant: the house's own lights, scenes and services for the pickers
+    socket.on('connect:ha', gmOnly(async (p, ack) => {
+      mayConnect();
+      const conn = cx().connections.find((c) => c.id === str(p.connection, 40));
+      if (!conn || conn.kind !== 'ha') throw new Error('Pick a Home Assistant connection');
+      const what = p.what === 'services' ? 'services' : 'states';
+      const r = await connectHub.send(room, { id: 'ha', name: `HA: list ${what}`, connection: conn.id, method: 'GET', path: `/api/${what}`, body: '', on: [] }, { type: 'ha' }, { test: true, why: 'Home Assistant picker', max: 4 * 1024 * 1024 });
+      if (!r.ok) throw new Error(r.error || (r.status === 401 ? 'Home Assistant said the token is wrong (401): make a new long-lived token on your HA profile page' : `Home Assistant answered ${r.status}`));
+      ok(ack, { [what === 'services' ? 'services' : 'entities']: what === 'services' ? haServices(r.json, conn.allowLocks) : haEntities(r.json, conn.allowLocks) });
     }));
 
     // ----- deleting the campaign (with logins, Lantern Plus does this from Your games, where it also tidies up) -----

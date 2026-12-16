@@ -103,7 +103,7 @@ export class DeviceHub {
     if (this.last.get(key) === json) return;
     const first = !this.last.has(key);
     this.last.set(key, json);
-    if (!first || this.listeners(room.id) || room.webhooks?.length) this.emit(room, type, { [type]: view });
+    if (!first || this.listeners(room.id) || room.webhooks?.length || room.connect?.requests?.length) this.emit(room, type, { [type]: view });
   }
 
   /** POST to a webhook: one at a time per address, 5 s each, failures logged and dropped (never blocks the game). */

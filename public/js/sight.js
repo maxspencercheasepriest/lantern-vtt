@@ -87,7 +87,7 @@ export const radiusWorld = () => (sceneNow()?.fog.radius || 0) * (sceneNow()?.ma
 /** Should this token be drawn for me? (Players don't see enemies their party can't see.) */
 export function tokenShown(t, views, g) {
   if (!seeingAsPlayer()) return true;
-  if (V.isPlayerToken(t) || t.layer === 'map') return true; // the party can always see each other; scenery is the map's
+  if (V.isPlayerToken(t) || V.isScenery(t)) return true; // the party can always see each other; scenery is the map's
   const [x, y] = V.tokenCenter(t, g);
   return V.pointVisible(x, y, views, radiusWorld());
 }

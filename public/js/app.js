@@ -15,8 +15,10 @@ import { APP, SERVER } from './net.js';
 import { initSounds } from './sounds.js';
 import { initAudio } from './audio.js';
 import { initCues } from './cues.js';
+import { initLogic, chatCommand } from './logic.js';
 import { initTableDisplay, startDisplay } from './tabledisplay.js';
 import { initDevices } from './devicesui.js';
+import { initConnect } from './connect.js';
 import { initScenes, sceneChoices } from './scenes.js';
 import { initProps, renderPropCard } from './propsui.js';
 import { initPlugins, pluginQuickRolls, renderSection as renderPluginSection, openPluginHelp } from './plugins.js';
@@ -39,6 +41,8 @@ import { initLifePath } from './lifepath-ui.js';
 import { initTravMarket } from './travmarket-ui.js';
 import { initPools } from './pools.js';
 import { initClocks, addClock } from './clocks.js';
+import { initCalendar, openCalendar } from './calendar.js';
+import { initBoards } from './board.js';
 
 // In the Android app the interface is local and the server is wherever the player points it.
 const socket = APP ? io(SERVER || 'http://invalid.local', { autoConnect: !!SERVER }) : io({ autoConnect: true });
@@ -253,8 +257,12 @@ async function sendChat() {
     const target = store.users.find((u) => u.name.toLowerCase() === m[1].toLowerCase())?.name || m[1];
     call(socket, 'chat:send', { text: m[2], to: [target] }).catch((e) => toast(e.message, true));
   } else if (text.startsWith('/')) {
-    toast('Commands: /r 2d6+1 [label] · /gr (roll to GM) · /w Name message', true);
-    chatInput.value = text;
+    // not one of Lantern's own: the GM's logic flows may be listening for it (/pull lever)
+    const heard = await chatCommand(text).catch(() => false);
+    if (!heard) {
+      toast('Commands: /r 2d6+1 [label] · /gr (roll to GM) · /w Name message', true);
+      chatInput.value = text;
+    }
   } else {
     call(socket, 'chat:send', { text }).catch((e) => toast(e.message, true));
   }
@@ -425,16 +433,19 @@ function openTokenDialog(t) {
     return;
   }
   const w = openWindow(`token:${t.id}`, { title: `Token — ${t.label || 'unnamed'}`, width: 360, height: 510 });
+  const scenery = ['map', 'room', 'roof'].includes(t.layer);
   const players = [...new Set([...store.users.filter((u) => !u.isGM).map((u) => u.name), ...(t.owners || []).filter((o) => o !== '*')])];
   w.body.innerHTML = `
     <div class="dialog">
       <div class="grid-form">
         <label>Name <input name="label" value="${esc(t.label || '')}" maxlength="40"></label>
         <label>Colour <input type="color" name="color" value="${esc(t.color || '#c0392b')}"></label>
-        <label>Size (squares) <input type="number" name="size" value="${t.size}" min="0.25" max="20" step="0.25"></label>
+        <label>${scenery ? 'Width' : 'Size'} (squares) <input type="number" name="size" value="${t.size}" min="0.25" max="40" step="0.25"></label>
+        ${scenery ? `<label>Height (squares) <input type="number" name="rows" value="${t.rows || ''}" min="0.25" max="40" step="0.25" placeholder="the picture's shape"></label>` : ''}
         <label>Sheet <select name="sheetId"><option value="">— none —</option>${store.sheets.map((s) => `<option value="${s.id}" ${s.id === t.sheetId ? 'selected' : ''}>${esc(s.data?.name || 'Unnamed')}</option>`).join('')}</select></label>
-        <label>Layer <select name="layer" title="Map: scenery under everything. Tokens: the usual. GM: only you see it">
-          ${[['map', 'Map (scenery)'], ['tokens', 'Tokens'], ['gm', 'GM only']].map(([k, n]) => `<option value="${k}" ${(t.layer || 'tokens') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>Layer <select name="layer" title="Floor: under everything. Room: a building's insides. Tokens: the usual. Roof: over the rooms until it's taken off. GM: only you see it">
+          ${[['map', 'Floor (scenery)'], ['room', 'Room (insides)'], ['tokens', 'Tokens'], ['roof', 'Roof'], ['gm', 'GM only']].map(([k, n]) => `<option value="${k}" ${(t.layer || 'tokens') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${t.layer === 'roof' ? `<label class="check"><input type="checkbox" name="lifted" ${t.lifted ? 'checked' : ''}> Roof off (everyone sees inside)</label>` : ''}
         <label class="check"><input type="checkbox" name="hidden" ${t.hidden ? 'checked' : ''}> Hidden from players</label>
         <label class="check"><input type="checkbox" name="locked" ${t.locked ? 'checked' : ''}> Locked (only GM can move)</label>
       </div>
@@ -470,6 +481,8 @@ function openTokenDialog(t) {
           sheetId: q('sheetId').value || null, hidden: q('hidden').checked, locked: q('locked').checked, layer: q('layer').value,
           owners: [...w.body.querySelectorAll('[name=owner]:checked')].map((x) => x.value),
         };
+        if (q('rows')) patch.rows = Number(q('rows').value) || null;
+        if (q('lifted')) patch.lifted = q('lifted').checked;
         if (image) Object.assign(patch, { image, framed: false }); // a plain picture: back to a colour rim
         if (patch.sheetId) {
           const sheet = store.sheets.find((s) => s.id === patch.sheetId);
@@ -502,8 +515,10 @@ initRolls(socket);
 initSounds(socket);
 initAudio(socket);
 initCues(socket);
+initLogic(socket);
 initTableDisplay(socket);
 initDevices(socket);
+initConnect(socket);
 initScenes(socket);
 initProps(socket);
 initPlugins(socket);
@@ -523,7 +538,10 @@ initLifePath(socket);
 initTravMarket(socket);
 initPools(socket);
 initClocks(socket);
+initBoards(socket);
 $('#add-clock')?.addEventListener('click', addClock);
+initCalendar(socket);
+$('#open-calendar')?.addEventListener('click', openCalendar);
 initShare();
 initCombat(socket);
 initVideo(socket);

@@ -717,6 +717,17 @@ In a Traveller campaign the scene bar also has **Subsector…**. It makes the st
 
 You also get GM notes in **Notes ▸ Subsectors**: an overview table of every world, and a note per world with its UWP spelled out, now and then something odd about it, and the worlds within two jumps (all linked). Pirate havens only show on your preview and notes unless you tick the box. On the scene one grid square is about a parsec, so the ruler reads in parsecs. The worlds and their names are rolled fresh by Lantern; the rules page **Worlds and the UWP** explains the codes for players.
 
+#### Starship deck plans
+
+Traveller games also get **Deck plan…** in the scene bar, and a **🛠 Deck plan** button on every Starship sheet. It draws the inside of a ship, deck by deck: bridge and sensor nose, staterooms with their bunks and freshers, lounge and galley, low berths with a pod for each, airlocks, turrets, cargo holds, vehicle bays, fuel tanks and the engine room with its jump drive, power plant and thrusters. Pick one of the usual kinds of ship (free trader, far trader, scout, yacht, patrol corvette, mercenary cruiser) or start from a sheet, and change the tons, jump, thrust, staterooms, low berths, cargo, fuel and turrets to suit; the plan follows the numbers, about two squares of deck to a ton. **Hull** picks the shape (wedge, lifting body, needle, blunt) and **↻ Another layout** shuffles the rooms.
+
+**Make the scenes** makes one scene per deck, with the walls and sliding doors in place and line-of-sight fog if you want it. One square is 1.5 m, the bow points up, and the stairs are in the same place on every deck so tokens can change deck without getting lost. Outer airlock, cargo and bay doors start locked, so nobody wanders out into vacuum until you open them. A GM note in **Notes ▸ Ships** lists every space aboard, its tonnage and its deck. Anyone can **Save the pictures** as PNGs, and a plan made from a sheet is remembered on it. The layouts and art are Lantern's own.
+
+<table><tr>
+<td width="30%"><img src="docs/screenshots/traveller-deckplan-window.jpg" alt="The deck plan window showing a free trader's two decks"></td>
+<td width="70%"><img src="docs/screenshots/traveller-deckplans.jpg" alt="The four decks of a mercenary cruiser"></td>
+</tr><tr><td><sub>The deck plan window.</sub></td><td><sub>A mercenary cruiser's four decks: crew, then lounge, turrets and the cutter bay, then the holds, then the drives.</sub></td></tr></table>
+
 **A real subsector instead:** type a sector (the list fills in as you type, e.g. *Spinward Marches*), pick its subsector letter (A–P) and press **Load from Traveller Map**. Your browser asks [Traveller Map](https://travellermap.com), the fan-run atlas of the official Traveller setting, for that subsector's worlds there and then; nothing from it comes with Lantern. They're drawn in Lantern's own style, with the same world viewer and notes (plus each world's allegiance and the map's remarks), and the trade routes are Lantern's own guess. Traveller Map is a free, non-commercial fan site: please don't hammer it.
 
 ### Traveller NPCs and encounters

@@ -1401,6 +1401,14 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .lifepath .lp-opt { display: grid; gap: 2px; text-align: left; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg-2); color: var(--text); cursor: pointer; font: inherit; }
 .lifepath .lp-opt:hover { border-color: var(--amber); }
 .lifepath .f { display: grid; gap: 4px; }
+/* Traveller deck plans (deckplan-ui.js) */
+.deckplan .dp-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }
+.deckplan .dp-nums label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
+.deckplan .dp-nums input { width: 100%; min-width: 0; }
+.deckplan .dp-preview { display: grid; gap: 4px; padding: 4px; max-height: 460px; overflow: auto; align-items: start; }
+.deckplan .dp-preview canvas { width: 100%; height: auto; border-radius: 4px; }
+.deckplan .dp-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 700px) { .deckplan .dp-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---------- logic editor (logic.js) ---------- */
 .logic-window .win-body { padding: 0; overflow: hidden; }

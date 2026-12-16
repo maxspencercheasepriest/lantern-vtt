@@ -1353,3 +1353,70 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .lifepath .lp-opt { display: grid; gap: 2px; text-align: left; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg-2); color: var(--text); cursor: pointer; font: inherit; }
 .lifepath .lp-opt:hover { border-color: var(--amber); }
 .lifepath .f { display: grid; gap: 4px; }
+
+/* ---------- logic editor (logic.js) ---------- */
+.logic-window .win-body { padding: 0; overflow: hidden; }
+.lg { display: grid; grid-template-rows: auto 1fr 170px; height: 100%; min-height: 0; }
+.lg-top { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
+.lg-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.lg-tab { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px 6px 0 0; padding: 4px 12px; cursor: pointer; color: var(--text); font: inherit; font-size: 13px; }
+.lg-tab.on { border-color: var(--amber); color: var(--amber-2); }
+.lg-tab.off { opacity: .55; text-decoration: line-through; }
+.lg-tab.lg-addtab { padding: 4px 9px; width: auto; flex: none; }
+.lg-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lg-tools select { padding: 3px 6px; font-size: 13px; }
+.lg-main { display: grid; grid-template-columns: 170px 1fr 270px; min-height: 0; }
+.lg-palette { overflow: auto; padding: 6px 8px; border-right: 1px solid var(--line); }
+.lg-palette h3 { margin: 10px 0 4px; }
+.lg-find { width: 100%; box-sizing: border-box; }
+.lg-pal { padding: 4px 8px; margin: 3px 0; border-radius: 5px; cursor: grab; font-size: 13px; border-left: 4px solid; background: var(--panel-2); }
+.k-trigger { --k: #6fbf73; } .k-condition { --k: #e8a33d; } .k-action { --k: #6d9dc5; } .k-flow { --k: #9a958c; }
+.lg-pal { border-left-color: var(--k); }
+.lg-canvas { position: relative; overflow: hidden; background: #111114; background-image: radial-gradient(#2a2a31 1px, transparent 1px); background-size: 20px 20px; outline: none; cursor: grab; touch-action: none; }
+.lg-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.lg-wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.lg .btn.small, #logic-asks .btn.small { padding: 2px 8px; font-size: 12px; }
+.lg-wire { fill: none; stroke: #8a8a96; stroke-width: 2.5; pointer-events: stroke; cursor: pointer; }
+.lg-wire:hover { stroke: var(--amber-2); }
+.lg-wire.sel { stroke: var(--amber); stroke-width: 3.5; }
+.lg-wire.temp { stroke: var(--amber); stroke-dasharray: 5 4; pointer-events: none; }
+.lg-node { position: absolute; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line-2); border-left: 6px solid var(--k); border-radius: 7px; cursor: default; user-select: none; }
+.lg-node.sel { box-shadow: 0 0 0 2px var(--amber); }
+.lg-node.changed .lg-head::after { content: ' •'; color: var(--amber); }
+.lg-head { font-weight: 600; font-size: 13px; padding: 4px 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: move; }
+.lg-sum { font-size: 11.5px; color: var(--muted); padding: 1px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.lg-in, .lg-out { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: #2a2a31; border: 2px solid #8a8a96; box-sizing: border-box; }
+.lg-in { left: -9px; top: 28px; }
+.lg-out { right: -8px; cursor: crosshair; }
+.lg-out:hover { border-color: var(--amber); background: var(--amber); }
+.lg-out i { position: absolute; right: 14px; top: -3px; font: 10.5px var(--sans); color: var(--muted); white-space: nowrap; pointer-events: none; }
+.lg-status { position: absolute; left: 0; top: 100%; margin-top: 3px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.lg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; background: var(--green); }
+.lg-dot.bad { background: var(--red); } .lg-dot.wait { background: var(--amber); }
+.lg-hint { position: absolute; left: 10px; bottom: 6px; pointer-events: none; }
+.lg-inspector { overflow: auto; padding: 6px 12px 12px; border-left: 1px solid var(--line); }
+.lg-inspector h3 { margin-top: 8px; }
+.lg-field { display: grid; gap: 3px; margin: 8px 0; }
+.lg-field > label { font-size: 12px; color: var(--muted); }
+.lg-field.check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.lg-field textarea, .lg-field input:not([type=checkbox]):not([type=color]):not([type=range]), .lg-field select { width: 100%; box-sizing: border-box; }
+.lg-rule { display: flex; gap: 4px; margin-bottom: 4px; align-items: center; }
+.lg-rule select { flex: 1; min-width: 0; } .lg-rule input { width: 64px; }
+.lg-look { display: grid; gap: 4px; }
+.lg-run { border-top: 1px solid var(--line); margin-top: 10px; }
+.lg-bottom { border-top: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.lg-btabs { display: flex; gap: 6px; padding: 4px 10px; align-items: center; }
+.lg-btabs > button[data-b] { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 2px 4px; border-bottom: 2px solid transparent; }
+.lg-btabs > button.on { color: var(--text); border-bottom-color: var(--amber); }
+.lg-bbody { overflow: auto; padding: 0 10px 8px; font-size: 12.5px; }
+.lg-log { padding: 2px 0; border-bottom: 1px solid #1f1f24; cursor: pointer; }
+.lg-log.bad { color: #f0a09d; }
+.lg-log code { display: block; color: var(--muted); font-size: 11px; white-space: pre-wrap; word-break: break-all; }
+.lg-vars { border-collapse: collapse; } .lg-vars td, .lg-vars th { padding: 2px 6px; text-align: left; } .lg-vars input { width: 140px; }
+.lg-dialog { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 5; }
+.lg-dialog-in { background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 14px 16px; width: min(560px, 90%); display: grid; gap: 8px; }
+.lg-dialog-in textarea { width: 100%; box-sizing: border-box; font: 12px var(--mono); }
+.logic-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+#logic-asks { position: fixed; right: 16px; bottom: 16px; z-index: 900; display: grid; gap: 8px; width: 280px; }
+#logic-asks .la-card { background: var(--panel); border: 1px solid var(--amber); border-radius: 10px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); display: grid; gap: 6px; }
+#logic-asks .la-q { font-weight: 600; }

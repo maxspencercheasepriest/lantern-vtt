@@ -150,7 +150,7 @@
         <div id="lib-results" class="lib-results" hidden></div>
         <div id="lib-browse">
           <div class="segmented lib-sections" id="lib-sections">
-            <button data-sec="notes">Notes</button><button data-sec="rules">Rules</button><button data-sec="pdfs">PDFs</button><button data-sec="props">Props</button><button data-sec="plugins">Plugins</button><button data-sec="tables" class="gm-only">Tables</button><button data-sec="npcs" class="gm-only">NPCs</button><button data-sec="handouts" class="gm-only">Handouts</button><button data-sec="import" class="gm-only">Import</button>
+            <button data-sec="notes">Notes</button><button data-sec="rules">Rules</button><button data-sec="pdfs">PDFs</button><button data-sec="props">Props</button><button data-sec="plugins">Plugins</button><button data-sec="tables" class="gm-only">Tables</button><button data-sec="npcs" class="gm-only">NPCs</button><button data-sec="logic" class="gm-only">Logic</button><button data-sec="handouts" class="gm-only">Handouts</button><button data-sec="import" class="gm-only">Import</button>
           </div>
           <div class="lib-sec" data-sec="notes">
             <div class="row"><button class="btn" id="note-new">+ New note</button></div>
@@ -198,6 +198,18 @@
             </div>
             <input id="tables-q" type="search" class="handout-q" placeholder="Find a table…" autocomplete="off">
             <div id="tables-list"></div>
+          </div>
+          <div class="lib-sec" data-sec="logic">
+            <div class="gm-only lib-add gp-bar">
+              <button class="btn primary" id="logic-open">Open logic editor</button>
+              <select id="logic-mode" title="On, paused (triggers wait) or off"><option value="on">Logic on</option><option value="paused">Paused</option><option value="off">Off</option></select>
+            </div>
+            <div class="gm-only lib-add gp-bar">
+              <button class="btn ghost" id="logic-session" title="Sets off your “Session begins” flows now">Start session</button>
+              <button class="btn ghost danger" id="logic-stop" title="Drops every waiting run, stops audio and clears the lights">Stop everything</button>
+            </div>
+            <div id="logic-buttons" class="logic-buttons"></div>
+            <p id="logic-summary" class="muted small"></p>
           </div>
           <div class="lib-sec" data-sec="npcs">
             <div class="gm-only lib-add gp-bar">

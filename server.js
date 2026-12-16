@@ -39,6 +39,8 @@ import { HueLights } from './lights.js';
 import { DeviceHub, rollView, combatView, partyView, clocksView, cleanWebhooks, ACTIONS as DEVICE_ACTIONS } from './devices.js';
 import { buildRecap, sessionDays, defaultDay, cleanRecap } from './shared/recap.js';
 import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
+import { createLogic } from './logic.js';
+import { cleanLogic, cleanName as logicName } from './shared/logic.js';
 import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
@@ -237,7 +239,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, logic }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, logic: logic ? { ...logic } : undefined });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -257,6 +259,7 @@ export function startServer(opts = {}) {
     room.tables = Array.isArray(room.tables) ? room.tables : [];
     room.npcs = Array.isArray(room.npcs) ? room.npcs : [];
     room.noteFolders = cleanNoteFolders(room.noteFolders);
+    room.logic = cleanLogic(room.logic); // the logic editor's flows, variables and waiting runs (logic.js)
     // 0.14 shared whole collections ('all' or [names]); now it's page by page. Rebuild from the "shown" cards in chat.
     for (const [coll, v] of Object.entries(room.propShares)) {
       if (v && typeof v === 'object' && !Array.isArray(v)) continue;
@@ -591,6 +594,85 @@ export function startServer(opts = {}) {
     if (audioChanged) { sendAudio(room); save(room); }
     return misses;
   }
+
+  // ---------- the logic editor (logic.js runs the flows; these are its actions that change the game) ----------
+  const toGMs = (room, evt, data) => { for (const s of room.sockets) if (s.data?.isGM) s.emit(evt, data); };
+  const logic = createLogic({ act: logicAct, toGMs, save: (room) => save(room), random: () => crypto.randomInt(0, 2 ** 30) / 2 ** 30, log });
+  setInterval(() => { for (const room of rooms.values()) { try { logic.tick(room); } catch (e) { log(`logic tick: ${e.message}`); } } }, 1000).unref?.();
+  function findDoor(room, id) {
+    for (const sc of room.scenes) { const w = sc.walls.find((x) => x.id === id && x.kind === 'door'); if (w) return { sc, w }; }
+    return { sc: null, w: null };
+  }
+  /** Move everyone to a scene (the GM's Scene bar, and the logic editor's Change scene). */
+  function activateScene(room, sc, who = {}) {
+    room.activeScene = sc.id;
+    // where the party went, for the "Previously on…" recap
+    room.sceneLog = Array.isArray(room.sceneLog) ? room.sceneLog : [];
+    if (room.sceneLog.at(-1)?.id !== sc.id) room.sceneLog.push({ id: sc.id, name: str(sc.name, 80), at: Date.now() });
+    if (room.sceneLog.length > 300) room.sceneLog.splice(0, room.sceneLog.length - 300);
+    devices.emit(room, 'scene', { scene: { id: sc.id, name: sc.name } });
+    updateExplored(sc);
+    sendScene(room); sendSceneList(room); save(room);
+    logic.fire(room, 'scene', { who: who.name || '', gm: !!who.isGM, scene: { id: sc.id, name: sc.name } });
+  }
+  /** The names of things a flow can point at, for the GM's editor. */
+  function logicRefs(room) {
+    const doors = room.scenes.flatMap((sc) => sc.walls.filter((w) => w.kind === 'door').map((w, i) => ({ id: w.id, name: `${w.name || `Door ${i + 1}`}${w.secret ? ' (secret)' : ''}`, scene: sc.name, sceneId: sc.id })));
+    const players = [...new Set([...Object.keys(room.played || {}), ...[...room.sockets].filter((s) => !s.data?.display).map((s) => s.data.name)].filter(Boolean))];
+    return {
+      doors, scenes: room.scenes.map((sc) => ({ id: sc.id, name: sc.name })), handouts: (room.handouts || []).map((h) => ({ id: h.id, name: h.name, group: h.group || '' })),
+      tracks: (room.audio.tracks || []).map((t) => ({ id: t.id, name: t.name, kind: t.kind })), cues: (room.cues || []).map((c) => ({ id: c.id, name: c.name })), players,
+    };
+  }
+  /** One action node does its job. Returns what it couldn't do (shown on the node and in the debug panel). */
+  function logicAct(room, node, msg, ctx) {
+    const c = node.cfg;
+    switch (node.type) {
+      case 'a.audio': return runCue(room, { actions: cleanCue({ actions: [{ type: c.act, track: c.track }] }, uid).actions }).then((m) => m.join(' · '));
+      case 'a.lights': {
+        const act = c.act === 'lights.flash' ? { type: c.act, color: c.look.color, screen: c.look.screen } : { type: c.act, ...c.look };
+        return runCue(room, { actions: cleanCue({ actions: [act] }, uid).actions }).then((m) => m.join(' · '));
+      }
+      case 'a.chat': {
+        const text = str(ctx.fill(c.text), 2000).trim();
+        if (!text) return 'Nothing to say';
+        const whisper = c.to === 'who' && msg.who && !msg.gm;
+        postMessage(room, { kind: 'text', from: c.from || 'Narrator', color: '#b48a3c', isGM: true, text, to: whisper ? [msg.who] : [], visibility: whisper ? 'whisper' : c.to === 'all' ? 'all' : 'gm' });
+        return;
+      }
+      case 'a.handout': {
+        const h = (room.handouts || []).find((x) => x.id === c.handout);
+        if (!h) return 'That handout has gone';
+        if (!h.shown) { h.shown = true; toGMs(room, 'handouts', room.handouts); }
+        devices.emit(room, 'handout', { handout: { caption: h.name, image: h.image } });
+        postMessage(room, { kind: 'handout', from: 'Narrator', color: '#b48a3c', isGM: true, image: h.image, caption: str(h.name, 160), width: h.width || 0, height: h.height || 0 });
+        return;
+      }
+      case 'a.scene': {
+        const sc = sceneById(room, c.scene);
+        if (!sc) return 'That scene has gone';
+        activateScene(room, sc, { name: msg.who, isGM: msg.gm });
+        return;
+      }
+      case 'a.door': {
+        const { sc, w } = findDoor(room, c.door);
+        if (!w) return 'That door has gone';
+        if (c.act === 'unlock') w.locked = false;
+        if (c.act === 'lock') { w.locked = true; w.open = false; }
+        if (c.act === 'open') { w.locked = false; w.open = true; if (w.secret) w.found = true; }
+        if (c.act === 'close') w.open = false;
+        if (c.act === 'reveal') w.found = true;
+        updateExplored(sc); sendScene(room); save(room);
+        return;
+      }
+      case 'a.cue': {
+        const cue = (room.cues || []).find((x) => x.id === c.cue);
+        if (!cue) return 'That cue has gone';
+        return runCue(room, cue).then((m) => m.join(' · '));
+      }
+      default: return 'Not something Lantern can do yet';
+    }
+  }
   const cleanClock = (c, old = {}) => {
     const size = CLOCK_SIZES.includes(+c.size) ? +c.size : old.size || 4;
     return {
@@ -710,6 +792,12 @@ export function startServer(opts = {}) {
     if (room.chat.length > CHAT_LIMIT) room.chat.splice(0, room.chat.length - CHAT_LIMIT);
     for (const s of room.sockets) if (canSeeMsg(m, s.data)) s.emit('chat', m);
     save(room);
+    if (m.kind === 'roll' && m.result) {
+      const f = new Set(m.result.flags || []);
+      logic.fire(room, 'roll', { who: m.from, gm: !!m.isGM, roll: {
+        total: m.result.total, expr: m.result.expr || '', label: m.label || '', source: m.source || 'digital', secret: m.visibility !== 'all',
+        crit: f.has('crit') || f.has('nat20'), fumble: f.has('fumble') || f.has('nat1'), ...(m.meta?.check && { check: m.meta.check }) } });
+    }
     return m;
   }
 
@@ -1802,6 +1890,8 @@ export function startServer(opts = {}) {
       socket.emit('dice:style', diceOf(room, socket.data.name)); // your dice, as saved in this campaign
       sendSettings(room);
       sendPresence(room);
+      if (me().isGM) socket.emit('logic', logic.stateFor(room));
+      if (!display) logic.joined(room, me());
     });
 
     socket.on('disconnect', () => {
@@ -1964,15 +2054,9 @@ export function startServer(opts = {}) {
     socket.on('scene:activate', gmOnly((p, ack) => {
       const sc = sceneById(room, str(p.id, 32));
       if (!sc) throw new Error('No such scene');
-      room.activeScene = sc.id;
-      // where the party went, for the "Previously on…" recap
-      room.sceneLog = Array.isArray(room.sceneLog) ? room.sceneLog : [];
-      if (room.sceneLog.at(-1)?.id !== sc.id) room.sceneLog.push({ id: sc.id, name: str(sc.name, 80), at: Date.now() });
-      if (room.sceneLog.length > 300) room.sceneLog.splice(0, room.sceneLog.length - 300);
-      devices.emit(room, 'scene', { scene: { id: sc.id, name: sc.name } });
       socket.data.view = null; // follow the players again
-      updateExplored(sc);
-      scenesChanged(); ok(ack);
+      activateScene(room, sc, me());
+      ok(ack);
     }));
 
     // ----- campaign thumbnail (the GM's view, for the launcher's campaign list) -----
@@ -2161,11 +2245,13 @@ export function startServer(opts = {}) {
       const sc = sceneOf(room, me());
       const w = sc.walls.find((x) => x.id === p.id && x.kind === 'door');
       if (!w || (!me().isGM && w.secret && !w.found)) throw new Error('No such door');
-      if (!me().isGM && w.locked) throw new Error('The door is locked');
+      const doorMsg = (event) => ({ who: me().name, gm: !!me().isGM, door: { id: w.id, name: w.name || '', event, scene: sc.name } });
+      if (!me().isGM && w.locked) { logic.fire(room, 'door', doorMsg('locked')); throw new Error('The door is locked'); }
       w.open = !w.open;
       if (w.secret && w.open) w.found = true; // found it: from now on it's an ordinary door
       updateExplored(sc);
       sendScene(room); save(room); ok(ack, { open: w.open });
+      logic.fire(room, 'door', doorMsg(w.open ? 'open' : 'close'));
     }));
 
     // ----- drawings (GM, and players when the scene allows it) -----
@@ -2931,6 +3017,39 @@ export function startServer(opts = {}) {
       if (!cue) throw new Error('No such cue');
       ok(ack, { misses: await runCue(room, cue) });
     }));
+    // ----- the logic editor (GM): flows that run when things happen at the table; logic.js runs them -----
+    socket.on('logic:get', gmOnly((p, ack) => ok(ack, { state: logic.stateFor(room), refs: logicRefs(room), status: logic.statusFor(room), log: logic.logOf(room) })));
+    socket.on('logic:draft', gmOnly((p, ack) => { logic.saveDraft(room, p.flows ?? null); ok(ack); }));
+    socket.on('logic:deploy', gmOnly((p, ack) => ok(ack, logic.deploy(room, p.flows))));
+    socket.on('logic:mode', gmOnly((p, ack) => { logic.setMode(room, str(p.mode, 10)); ok(ack); }));
+    socket.on('logic:stop', gmOnly((p, ack) => {
+      const n = logic.stopAll(room);
+      if (p.audio) runCue(room, { actions: [{ type: 'audio.stop' }, { type: 'lights.clear' }] }).catch(() => {});
+      ok(ack, { stopped: n });
+    }));
+    socket.on('logic:answer', gmOnly((p, ack) => { logic.answer(room, str(p.id, 40), !!p.go); ok(ack); }));
+    socket.on('logic:run', gmOnly((p, ack) => {
+      const who = str(p.who, 40);
+      logic.runNow(room, str(p.flow, 40), str(p.node, 40), { who: who || me().name, gm: !who || who === me().name });
+      ok(ack);
+    }));
+    socket.on('logic:button', gmOnly((p, ack) => { ok(ack, { fired: logic.fire(room, 'button', { who: me().name, gm: true, node: str(p.node, 40) }, { depth: 0 }) }); }));
+    socket.on('logic:session', gmOnly((p, ack) => ok(ack, { fired: logic.startSession(room, me()) })));
+    socket.on('logic:var', gmOnly((p, ack) => {
+      const v = p.value;
+      const value = v === null || v === '' ? null : typeof v === 'boolean' ? v : Number.isFinite(Number(v)) && String(v).trim() !== '' ? Number(v) : str(v, 200);
+      logic.setVarByGM(room, p.scope === 'char' ? 'char' : 'campaign', str(p.who, 40), logicName(p.name), value);
+      ok(ack);
+    }));
+    socket.on('logic:reset', gmOnly((p, ack) => { logic.resetEvents(room); ok(ack); }));
+    // a chat command (/pull lever) that isn't one of Lantern's own: the GM's flows may be listening
+    socket.on('chat:command', guard((p, ack) => {
+      const text = str(p.text, 300).replace(/^\//, '').trim();
+      if (!text) throw new Error('Type a command');
+      const fired = logic.fire(room, 'command', { who: me().name, gm: !!me().isGM, command: text, text: text.split(/\s+/).slice(1).join(' ') }, { depth: 0 });
+      ok(ack, { fired });
+    }));
+
     // ----- Hue lights (server-wide: one bridge for the computer running Lantern) -----
     const lightsDone = (ack, extra = {}) => { for (const r of rooms.values()) sendLights(r); ok(ack, { ...lights.status(), ...extra }); };
     socket.on('lights:status', gmOnly(async (p, ack) => {

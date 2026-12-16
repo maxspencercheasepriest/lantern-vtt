@@ -1501,6 +1501,10 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .cx-ha select { max-width: 260px; }
 .cx-test { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
 .cx-test.good { border-color: #2e7d4f; } .cx-test.bad { border-color: #c0392b; }
+.cx-link.connected { color: #5fbf7f; } .cx-link.error { color: #e0675a; }
+.cx-broker { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; margin-top: 6px; }
+.cx-kv td { padding: 2px 8px 2px 0; vertical-align: top; } .cx-kv td:first-child { color: var(--muted, #999); white-space: nowrap; }
+.cx-kv code { word-break: break-all; }
 .cx-test pre, .cx-help pre { max-height: 180px; overflow: auto; background: #0c0c0e; padding: 6px; border-radius: 6px; margin: 0; white-space: pre-wrap; word-break: break-all; }
 .cx-log { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cx-log th, .cx-log td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }

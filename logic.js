@@ -242,6 +242,11 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
         return true;
       }
       case 'timer': case 'button': return msg.node === node.id;
+      case 'connect': {
+        const k = msg.connect || {};
+        if (c.source !== 'any' && c.source !== k.source) return false;
+        return !c.match || String(k.name || '').toLowerCase().includes(c.match.toLowerCase());
+      }
       case 'session': return true;
       default: return false;
     }
@@ -406,7 +411,7 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
   function resetEvents(room) { L(room).events = {}; L(room).gates = {}; changed(room); }
 
   return {
-    fire, tick, joined, startSession, deploy, saveDraft, setMode, stopAll, answer, runNow, setVarByGM, resetEvents,
+    fire, tick, joined, setVar: (room, name, value) => { const ok = setVar(room, 'campaign', name, value, {}); if (ok) changed(room); return ok; }, startSession, deploy, saveDraft, setMode, stopAll, answer, runNow, setVarByGM, resetEvents,
     stateFor, statusFor, logOf: (room) => rt(room).log, getVar,
   };
 }

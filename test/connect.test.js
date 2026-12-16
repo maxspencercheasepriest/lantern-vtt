@@ -74,7 +74,7 @@ test('Home Assistant lists: locks and alarms hidden unless allowed', () => {
 });
 
 test('every template is a valid request, and the cue action keeps its request', () => {
-  const conns = Object.keys(KINDS).map((kind) => cleanConnection({ kind, url: 'https://x.example' }));
+  const conns = Object.keys(KINDS).map((kind) => cleanConnection({ kind, url: kind === 'mqtt' ? 'mqtts://x.example' : 'https://x.example' }));
   for (const t of TEMPLATES) {
     assert.ok(KINDS[t.kind], t.id);
     const conn = conns.find((c) => c.kind === t.kind);

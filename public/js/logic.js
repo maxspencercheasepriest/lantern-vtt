@@ -10,7 +10,7 @@ let socket;
 let state = { mode: 'on', flows: [], draft: null, vars: { campaign: {}, chars: {} }, events: {}, asks: [], buttons: [] };
 let status = {};
 let log = [];
-let refs = { doors: [], scenes: [], handouts: [], tracks: [], cues: [], players: [] };
+let refs = { doors: [], scenes: [], handouts: [], tracks: [], cues: [], players: [], requests: [] };
 
 // the editor's own state
 let draft = [];     // the flows being edited
@@ -234,7 +234,7 @@ function addNode(type, x, y) {
 // ---------- canvas ----------
 const names = () => ({
   door: Object.fromEntries(refs.doors.map((d) => [d.id, `${d.name} (${d.scene})`])), scene: Object.fromEntries(refs.scenes.map((x) => [x.id, x.name])),
-  handout: Object.fromEntries(refs.handouts.map((x) => [x.id, x.name])), cue: Object.fromEntries(refs.cues.map((x) => [x.id, x.name])), track: Object.fromEntries(refs.tracks.map((x) => [x.id, x.name])),
+  handout: Object.fromEntries(refs.handouts.map((x) => [x.id, x.name])), cue: Object.fromEntries(refs.cues.map((x) => [x.id, x.name])), request: Object.fromEntries((refs.requests || []).map((x) => [x.id, x.name])), track: Object.fromEntries(refs.tracks.map((x) => [x.id, x.name])),
 });
 function statusLine(n) {
   const miss = missingOf(n);
@@ -483,13 +483,14 @@ function picker(kind, cur, n) {
   if (kind === 'scene') list = refs.scenes.map((x) => [x.id, x.name]);
   if (kind === 'handout') list = refs.handouts.map((x) => [x.id, x.group ? `${x.group} / ${x.name}` : x.name]);
   if (kind === 'cue') list = refs.cues.map((x) => [x.id, x.name]);
+  if (kind === 'request') list = (refs.requests || []).map((x) => [x.id, x.name]);
   if (kind === 'track') {
     const want = CUE_ACTIONS[n.cfg.act]?.track;
     list = refs.tracks.filter((t) => !want || t.kind === want).map((t) => [t.id, t.name]);
   }
   const known = list.some(([id]) => id === cur);
-  const empty = { door: 'Pick a door…', scene: n.type === 't.scene' ? 'Any scene' : 'Pick a scene…', handout: 'Pick a handout…', cue: 'Pick a cue…', track: 'Pick a track…' }[kind];
-  const hint = !list.length ? { door: 'No doors yet: draw some with the map’s Walls tool.', handout: 'No handouts yet: add them in Library ▸ Handouts.', cue: 'No cues yet: Audio ▸ Shortcuts & lights.', track: 'No tracks of that kind in the Audio tab yet.', scene: '' }[kind] : '';
+  const empty = { door: 'Pick a door…', scene: n.type === 't.scene' ? 'Any scene' : 'Pick a scene…', handout: 'Pick a handout…', cue: 'Pick a cue…', track: 'Pick a track…', request: 'Pick a request…' }[kind];
+  const hint = !list.length ? { door: 'No doors yet: draw some with the map’s Walls tool.', handout: 'No handouts yet: add them in Library ▸ Handouts.', cue: 'No cues yet: Audio ▸ Shortcuts & lights.', track: 'No tracks of that kind in the Audio tab yet.', request: 'No requests yet: Scene ▸ Connect… ▸ Sending.', scene: '' }[kind] : '';
   return `<select data-f>${opt('', empty, cur)}${cur && !known ? opt(cur, '(gone)', cur) : ''}${list.map(([id, l]) => opt(id, l, cur)).join('')}</select>${hint ? `<div class="muted small">${esc(hint)}</div>` : ''}`;
 }
 function fieldHtml(fd, n) {
@@ -522,7 +523,7 @@ function fieldHtml(fd, n) {
         <select data-l="fx">${Object.entries(FX).map(([k, l]) => opt(k, l, v.fx)).join('')}</select><label class="small">Fade <input data-l="fade" type="number" min="0" max="10" step="0.5" value="${v.fade}"> s</label>
         <label class="small"><input data-l="screen" type="checkbox" ${v.screen ? 'checked' : ''}> Glow on screens too</label>
         <select data-l="preset">${opt('', 'Ready-made looks…', '')}${LOOKS.map((l, i) => opt(i, l.name, '')).join('')}</select></div>`; break;
-    case 'door': case 'scene': case 'handout': case 'cue': case 'track': input = picker(fd.type, v, n); break;
+    case 'door': case 'scene': case 'handout': case 'cue': case 'track': case 'request': input = picker(fd.type, v, n); break;
     default: input = '';
   }
   return `<div class="lg-field" data-key="${fd.key}" data-type="${fd.type}"><label>${esc(fd.label)}</label>${input}${hint}</div>`;

@@ -38,7 +38,9 @@ import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { HueLights } from './lights.js';
 import { Connect, hookId } from './connect.js';
-import { cleanConnect, cleanConnection, cleanRequest, cleanHook, sampleEvent, haServices, haEntities, fillText, LIMITS as CONNECT_LIMITS, KINDS as CONNECT_KINDS, EVENTS as CONNECT_EVENTS, BLANKS as CONNECT_BLANKS, OPS as CONNECT_OPS, HOOK_ACTIONS, TEMPLATES as CONNECT_TEMPLATES, METHODS as CONNECT_METHODS, AUTHS as CONNECT_AUTHS } from './shared/connect.js';
+import { WebSocketServer, createWebSocketStream } from 'ws';
+import { Aedes } from 'aedes';
+import { valueAt, mqttEvent, makeBundle, cleanBundle, adoptBundle, bundleSummary, cleanConnect, cleanConnection, cleanRequest, cleanHook, sampleEvent, haServices, haEntities, fillText, LIMITS as CONNECT_LIMITS, KINDS as CONNECT_KINDS, EVENTS as CONNECT_EVENTS, BLANKS as CONNECT_BLANKS, OPS as CONNECT_OPS, HOOK_ACTIONS, TEMPLATES as CONNECT_TEMPLATES, METHODS as CONNECT_METHODS, AUTHS as CONNECT_AUTHS } from './shared/connect.js';
 import { DeviceHub, rollView, combatView, partyView, clocksView, cleanWebhooks, ACTIONS as DEVICE_ACTIONS } from './devices.js';
 import { buildRecap, sessionDays, defaultDay, cleanRecap } from './shared/recap.js';
 import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
@@ -165,8 +167,88 @@ export function startServer(opts = {}) {
     const emitRaw = devices.emit.bind(devices);
     devices.emit = (room, type, data = {}) => {
       emitRaw(room, type, data);
-      if (type !== 'hello' && room?.connect) connectHub.event(room, { type, at: Date.now(), game: room.id, title: normalPage(room.page).title || room.id, ...data });
+      if (type === 'hello' || !room?.connect) return;
+      const ev = { type, at: Date.now(), game: room.id, title: normalPage(room.page).title || room.id, ...data };
+      connectHub.event(room, ev);
+      if (type !== 'mqtt') mqttBroker.out(room, ev); // Lantern's own MQTT endpoint, for GMs' Home Assistants
     };
+  }
+  // ---------- Lantern's own MQTT endpoint: wss://<this server>/mqtt (ws:// on a LAN) ----------
+  // For GMs whose Home Assistant (or Node-RED) can't be reached from here: it signs in to Lantern instead. One login per
+  // game (user = the game's short name, password = its broker key, switched on in Connect ▸ Listening). Each game sees
+  // only lantern/<game>/…: Lantern publishes its events to lantern/<game>/<type> (scene and combat kept, retained), and
+  // messages a client publishes to lantern/<game>/in/… become `mqtt` events (requests, logic, the log).
+  const mqttBroker = (() => {
+    let broker = null;
+    let starting = null;
+    let wss = null;
+    const rate = new Map();
+    const prefix = (id) => `lantern/${id}/`;
+    const start = () => (starting ||= (async () => {
+      broker = await Aedes.createBroker({ concurrency: 50, heartbeatInterval: 60000, connectTimeout: 10000 });
+      broker.authenticate = (client, user, pass, done) => {
+        const id = String(user || '').toLowerCase();
+        const bad = () => { const e = new Error('Bad user name or password'); e.returnCode = 4; done(e, null); };
+        if (!okRoomId(id) || !(rooms.has(id) || fs.existsSync(path.join(ROOMS_DIR, `${id}.json`)))) return bad();
+        const room = getRoom(id);
+        const b = room.connect?.broker;
+        if (!b?.on || !b.key || !safeEqual(b.key, String(pass || ''))) return bad();
+        if (clientsOf(id).length >= CONNECT_LIMITS.brokerClients) { const e = new Error('Too many at once'); e.returnCode = 3; return done(e, null); }
+        client.lanternRoom = id;
+        done(null, true);
+      };
+      broker.authorizeSubscribe = (client, sub, done) => {
+        const id = client.lanternRoom;
+        if (!id || !(sub.topic === `lantern/${id}/#` || sub.topic.startsWith(prefix(id)))) return done(null, null); // refused (128), still signed in
+        done(null, sub);
+      };
+      broker.authorizePublish = (client, packet, done) => {
+        const id = client.lanternRoom;
+        const pre = `${prefix(id)}in/`;
+        if (!id || !packet.topic.startsWith(pre) || packet.topic.length > CONNECT_LIMITS.topic) return done(new Error('Publish to lantern/<your game>/in/…'));
+        if (packet.payload?.length > CONNECT_LIMITS.mqttPayload) return done(new Error('Too big'));
+        packet.retain = false;
+        done(null);
+        const room = rooms.get(id);
+        if (room && !room.deleted) incoming(room, 'Lantern’s MQTT', packet.topic.slice(prefix(id).length), packet.payload);
+      };
+      broker.authorizeForward = (client, packet) => (client.lanternRoom && packet.topic.startsWith(prefix(client.lanternRoom)) ? packet : null);
+      wss = new WebSocketServer({ noServer: true, maxPayload: CONNECT_LIMITS.mqttPayload + 1024, handleProtocols: (ps) => (ps.has('mqtt') ? 'mqtt' : [...ps][0] || false) });
+      return broker;
+    })());
+    function clientsOf(id) { return broker ? Object.values(broker.clients || {}).filter((c) => c.lanternRoom === id) : []; }
+    return {
+      clientsOf,
+      /** An upgrade on /mqtt: hand it to the broker (started on first use). */
+      upgrade(req, socket, head) {
+        start().then(() => wss.handleUpgrade(req, socket, head, (ws) => broker.handle(createWebSocketStream(ws), req)), () => socket.destroy());
+      },
+      out(room, ev) {
+        if (!broker || !room.connect?.broker?.on || !clientsOf(room.id).length) return;
+        const retain = ['scene', 'combat'].includes(ev.type);
+        broker.publish({ cmd: 'publish', topic: `${prefix(room.id)}${ev.type}`, payload: Buffer.from(JSON.stringify(ev)), qos: 0, retain, dup: false }, () => {});
+      },
+      kick(id) { for (const c of clientsOf(id)) c.close(); },
+      stop() { try { broker?.close(); wss?.close(); } catch { /* closing */ } },
+      rate,
+    };
+  })();
+  /** An MQTT message for a game (from the GM's broker, or Lantern's own endpoint): an `mqtt` event, 30 per 10 s. */
+  function incoming(room, from, topic, payload) {
+    const now = Date.now();
+    room.mqttRate = (room.mqttRate || []).filter((t) => now - t < 10e3);
+    if (room.mqttRate.length >= CONNECT_LIMITS.hookRate) {
+      if (!room.mqttDropped) connectHub.note(room, { at: now, dir: 'in', name: from, why: 'mqtt', ok: false, error: 'Too many MQTT messages: some were dropped' });
+      room.mqttDropped = true;
+      return;
+    }
+    room.mqttDropped = false;
+    room.mqttRate.push(now);
+    const ev = mqttEvent(topic, payload, from);
+    connectHub.note(room, { at: now, dir: 'in', name: from, why: `mqtt ${topic}`.slice(0, 120), ok: true, answer: ev.text.slice(0, 300) });
+    save(room);
+    devices.emit(room, 'mqtt', { topic: ev.topic, connection: from, text: ev.text, data: ev.data });
+    logic.fire(room, 'connect', { who: '', gm: false, connect: { source: 'mqtt', name: ev.topic, connection: from, data: ev.data }, text: ev.text.slice(0, 500) });
   }
   const safeEqual = (a, b) => {
     const x = Buffer.from(String(a)), y = Buffer.from(String(b));
@@ -276,6 +358,7 @@ export function startServer(opts = {}) {
     room.npcs = Array.isArray(room.npcs) ? room.npcs : [];
     room.noteFolders = cleanNoteFolders(room.noteFolders);
     room.connect = cleanConnect(room.connect || {});
+    if (room.connect.connections.some((c) => c.kind === 'mqtt' && c.topics?.length)) setImmediate(() => { if (!room.deleted) connectHub.syncLinks(room); }); // listen to the GM's broker while the game is loaded
     room.calendar = room.calendar ? CAL.cleanCalendar(room.calendar, room.settings?.ruleset) : null; // null = the ruleset's default, until the GM changes it
     room.boards = cleanBoards(room.boards, uid);
     room.logic = cleanLogic(room.logic); // the logic editor's flows, variables and waiting runs (logic.js)
@@ -324,6 +407,8 @@ export function startServer(opts = {}) {
       if (!fs.existsSync(file)) { fs.mkdirSync(ROOMS_DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(persisted(room))); }
     }
     devices.close(id);
+    connectHub.closeRoom(id);
+    for (const c of mqttBroker.clientsOf(id)) c.close();
     return binCampaign(DATA_DIR, id);
   }
 
@@ -678,6 +763,7 @@ export function startServer(opts = {}) {
     return {
       doors, scenes: room.scenes.map((sc) => ({ id: sc.id, name: sc.name })), handouts: (room.handouts || []).map((h) => ({ id: h.id, name: h.name, group: h.group || '' })),
       tracks: (room.audio.tracks || []).map((t) => ({ id: t.id, name: t.name, kind: t.kind })), cues: (room.cues || []).map((c) => ({ id: c.id, name: c.name })), players,
+      requests: (room.connect?.requests || []).map((r) => ({ id: r.id, name: r.name })),
     };
   }
   /** One action node does its job. Returns what it couldn't do (shown on the node and in the debug panel). */
@@ -725,6 +811,20 @@ export function startServer(opts = {}) {
         const cue = (room.cues || []).find((x) => x.id === c.cue);
         if (!cue) return 'That cue has gone';
         return runCue(room, cue).then((m) => m.join(' · '));
+      }
+      case 'a.connect': {
+        const req = (room.connect?.requests || []).find((x) => x.id === c.request);
+        if (!req) return 'That request has gone';
+        const ev = { ...msg, type: 'logic', at: Date.now(), game: room.id, title: normalPage(room.page).title || room.id };
+        return connectHub.send(room, req, ev, { why: 'logic' }).then((r) => {
+          if (!r.ok) return r.error || `It answered ${r.status}`;
+          if (c.save) {
+            let v = c.field ? valueAt(r.json, c.field) : (r.json ?? r.answer);
+            if (v && typeof v === 'object') v = JSON.stringify(v);
+            logic.setVar(room, c.save, v == null ? undefined : String(v).slice(0, 200));
+          }
+          return '';
+        });
       }
       default: return 'Not something Lantern can do yet';
     }
@@ -1330,7 +1430,8 @@ export function startServer(opts = {}) {
 
   const core = {
     app, express, multer, log, opts, VERSION, STAMP, versioned, stampPage, gamePlugins, DATA_DIR, UPLOAD_DIR, ROOMS_DIR, PORT, GM_PASSWORD, RULESETS,
-    rooms, getRoom, save, persisted, normalPage, sendPage, pageFor, deleteRoom, sendSheets, sendLibraryAll, listCampaigns, slugOf,
+    rooms, getRoom, save, persisted, normalPage, sendPage, pageFor, deleteRoom,
+    connectBundle: (roomId, o = {}) => makeBundle(getRoom(roomId).connect, o), importConnect: (roomId, raw, by) => importConnect(getRoom(roomId), raw, by), cleanConnectBundle: cleanBundle, connectSummary: bundleSummary, sendSheets, sendLibraryAll, listCampaigns, slugOf,
     okRoomId, str, uid, safeEqual, cleanSheetData, canEditSheet, tokenArt,
     get library() { return library; },
     get io() { return io; },
@@ -1510,6 +1611,7 @@ export function startServer(opts = {}) {
     } catch (e) { entry.ok = false; entry.error = String(e.message).slice(0, 300); }
     connectHub.note(room, entry); save(room);
     devices.emit(room, 'webhook', { hook: hook.name, data });
+    logic.fire(room, 'connect', { who: '', gm: false, connect: { source: 'webhook', name: hook.name, data }, text: JSON.stringify(data).slice(0, 500) });
     res.status(entry.ok ? 200 : 400).json(entry.ok ? { ok: true } : { error: entry.error });
   });
   /** What an incoming webhook does at the table. Blanks in its chat line come from the call: {{data.who}}. */
@@ -1551,14 +1653,28 @@ export function startServer(opts = {}) {
       default: break;
     }
   }
-  /** Connect's state for the GM's page: never the keys themselves. */
+  /** Connect's state for the GM's page: never the keys themselves (the game's own broker password is the GM's to see). */
   const connectFor = (room) => {
     const cx = room.connect;
     return {
       connections: cx.connections.map((c) => ({ ...c, hasSecret: !!cx.secrets[c.id] })),
       requests: cx.requests, hooks: cx.hooks, log: cx.log.slice(-100),
+      links: connectHub.linkStatus(room), broker: { ...cx.broker, clients: mqttBroker.clientsOf(room.id).length },
       policy: null,
     };
+  };
+  /** A .lantern-connect file (or a marketplace template) into a game. Returns what was added. */
+  function importConnect(room, raw, by) {
+    const b = cleanBundle(raw);
+    const r = adoptBundle(room.connect, b, { by, newHookId: hookId });
+    connectHub.syncLinks(room);
+    sendConnect(room); save(room);
+    return { ...r, summary: bundleSummary(b).text };
+  }
+  connectHub.onMqtt = (room, conn, topic, payload) => { if (!room.deleted) incoming(room, conn.name, topic, payload); };
+  connectHub.onStatus = (room) => {
+    if (room.connectStatusTimer) return;
+    room.connectStatusTimer = setTimeout(() => { room.connectStatusTimer = null; if (!room.deleted) sendConnect(room); }, 300);
   };
   const sendConnect = (room) => { for (const s of room.sockets) if (s.data?.isGM) s.emit('connect:state', { ...connectFor(room), policy: connectHub.policySafe(s.data.name) }); };
   connectHub.onLog = (room, entry) => { for (const s of room.sockets) if (s.data?.isGM) s.emit('connect:log', entry); };
@@ -1822,6 +1938,9 @@ export function startServer(opts = {}) {
         try { room.npcs.push(cleanNpc(n, uid())); npcsIn++; } catch { /* left out */ }
       }
       for (const s of room.sockets) if (s.data?.isGM) s.emit('gmlib', { tables: room.tables, npcs: room.npcs });
+      // Lantern Connect (no keys: the GM types their own; webhooks get new addresses)
+      let connectIn = 0;
+      if (snap.connect) { try { connectIn = importConnect(room, snap.connect, gm).requests; } catch (e) { log(`  Its Connect setup wasn't added: ${e.message}`); } }
       // music: only into a game that has none yet
       if (snap.audio && !room.audio.tracks.length) room.audio = SB.loadAudio(snap.audio);
       if (wasBlank) {
@@ -1833,7 +1952,7 @@ export function startServer(opts = {}) {
       for (const s of room.sockets) if (s.data?.isGM) s.emit('handouts', room.handouts);
       sendSceneList(room); sendScene(room); sendSheets(room); sendNotes(room); sendAudio(room); sendSettings(room); sendPage(room); sendLibraryAll();
       save(room);
-      const report = { title: str(meta.title, 80) || 'The module', scenes: scenesIn.length, notes: arr(snap.notes).length, handouts: arr(snap.handouts).length, sheets: sheetIds.size, tables: tablesIn, npcs: npcsIn, pdfs: docs.length, pictures: uploads };
+      const report = { title: str(meta.title, 80) || 'The module', scenes: scenesIn.length, notes: arr(snap.notes).length, handouts: arr(snap.handouts).length, sheets: sheetIds.size, tables: tablesIn, npcs: npcsIn, connect: connectIn, pdfs: docs.length, pictures: uploads };
       log(`  Opened ${report.title} into ${room.id}: ${report.scenes} scenes, ${report.notes} notes, ${report.handouts} handouts, ${report.pdfs} PDFs`);
       return report;
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -1914,6 +2033,7 @@ export function startServer(opts = {}) {
   });
 
   const server = http.createServer(app);
+  server.on('upgrade', (req, socket, head) => { if (/^\/mqtt\/?(\?|$)/.test(req.url || '')) mqttBroker.upgrade(req, socket, head); });
   const sockets = new Set();
   server.on('connection', (c) => { sockets.add(c); c.on('close', () => sockets.delete(c)); });
   const io = new Server(server, { maxHttpBufferSize: 1e6, cors: { origin: APP_ORIGINS } });
@@ -3481,6 +3601,7 @@ export function startServer(opts = {}) {
       if (old) Object.assign(old, c); else list.push(c);
       if (typeof p.secret === 'string' && p.secret.trim()) cx().secrets[c.id] = connectHub.seal(p.secret.trim().slice(0, 2000));
       if (p.clearSecret) delete cx().secrets[c.id];
+      connectHub.syncLinks(room);
       sendConnect(room); save(room); ok(ack, { id: c.id });
     }));
     socket.on('connect:connection:delete', gmOnly((p, ack) => {
@@ -3488,6 +3609,7 @@ export function startServer(opts = {}) {
       cx().connections = cx().connections.filter((c) => c.id !== id);
       cx().requests = cx().requests.filter((r) => r.connection !== id);
       delete cx().secrets[id];
+      connectHub.syncLinks(room);
       sendConnect(room); save(room); ok(ack);
     }));
     socket.on('connect:request:save', gmOnly((p, ack) => {
@@ -3533,6 +3655,25 @@ export function startServer(opts = {}) {
       sendConnect(room); save(room); ok(ack);
     }));
     socket.on('connect:log:clear', gmOnly((p, ack) => { cx().log = []; sendConnect(room); save(room); ok(ack); }));
+    // Lantern's own MQTT endpoint for this game: on/off, and a new password (which signs everyone out)
+    socket.on('connect:broker', gmOnly((p, ack) => {
+      mayConnect();
+      const b = (cx().broker ||= { on: false, key: '' });
+      if (typeof p.on === 'boolean') b.on = p.on;
+      if (p.fresh || (b.on && !b.key)) { b.key = crypto.randomBytes(16).toString('hex'); mqttBroker.kick(room.id); }
+      if (!b.on) mqttBroker.kick(room.id);
+      sendConnect(room); save(room); ok(ack, { broker: b });
+    }));
+    // .lantern-connect files: everything (or some requests/webhooks) out, a file in (no keys either way)
+    socket.on('connect:export', gmOnly((p, ack) => {
+      const pick = (v) => (Array.isArray(v) ? v.map((x) => str(x, 40)).slice(0, 100) : null);
+      ok(ack, { bundle: makeBundle(cx(), { name: str(p.name, 80), about: str(p.about, 500), requests: pick(p.requests), hooks: pick(p.hooks) }) });
+    }));
+    socket.on('connect:import', gmOnly((p, ack) => {
+      mayConnect();
+      const r = importConnect(room, p.bundle, me().name);
+      ok(ack, r);
+    }));
     // Home Assistant: the house's own lights, scenes and services for the pickers
     socket.on('connect:ha', gmOnly(async (p, ack) => {
       mayConnect();
@@ -3771,6 +3912,8 @@ export function startServer(opts = {}) {
           }
           addon?.stop?.();
           lights.stop();
+          connectHub.stop();
+          mqttBroker.stop();
           io.close();
           for (const c of sockets) c.destroy();
           server.close(() => done());

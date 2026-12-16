@@ -14,7 +14,10 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
-import { LIMITS, fillBody, fillText, isPrivateAddress, matches, riskyCall, slugOf } from './shared/connect.js';
+import tls from 'node:tls';
+import { MqttClient } from 'mqtt';
+import { WebSocket, createWebSocketStream } from 'ws';
+import { LIMITS, cleanTopic, fillBody, fillText, isPrivateAddress, matches, mqttEvent, mqttPayload, riskyCall, slugOf, topicMatches } from './shared/connect.js';
 
 export class Connect {
   constructor(dataDir, { log = () => {}, policy = () => ({ use: true, local: true }), request = null, lookup = dns.lookup } = {}) {
@@ -26,6 +29,9 @@ export class Connect {
     this.queue = new Map();     // origin → promise chain: one request at a time per address, in order
     this.rate = new Map();      // room id → recent send times
     this.key = null;
+    this.links = new Map();     // `${room.id}:${connection.id}` → { client, sig, state, error, room } (MQTT brokers)
+    this.onMqtt = null;         // (room, connection, topic, payload) for messages on topics a connection listens to
+    this.onStatus = null;       // (room) when a broker link changes state
   }
 
   // ---------- secrets ----------
@@ -135,6 +141,12 @@ export class Connect {
         if (recent.length >= LIMITS.perSecond) throw new Error('Too many requests this second: skipped');
         recent.push(now); this.rate.set(room.id, recent);
       }
+      if (conn.kind === 'mqtt') {
+        const r = await this.publish(room, conn, req, ev);
+        Object.assign(entry, { ok: true, ms: r.ms, answer: `published to ${r.topic}` });
+        this.note(room, entry);
+        return { ok: true, status: 0, ms: r.ms, sent: { method: 'PUBLISH', url: `${conn.url} ▸ ${r.topic}${req.retain ? ' (retained)' : ''}`, headers: {}, body: r.payload.slice(0, 4000) }, answer: '', json: null };
+      }
       const b = this.build(cx, conn, req, ev);
       if (max) b.max = max;
       shown = Connect.shown(b);
@@ -164,6 +176,107 @@ export class Connect {
       if (!req.enabled || !req.on.some((s) => matches(s, ev))) continue;
       this.send(room, req, ev).catch(() => {});
     }
+  }
+
+  // ---------- MQTT brokers ----------
+  /** The link to a broker for a connection: made on first use, checked against the network guard first, and to
+   *  the address that was checked. Remade when the address, user, password or topics change. */
+  async link(room, conn) {
+    const key = `${room.id}:${conn.id}`;
+    const secret = this.open(room.connect?.secrets?.[conn.id]);
+    const sig = JSON.stringify([conn.url, conn.user, conn.topics, crypto.createHash('sha256').update(secret).digest('hex')]);
+    const had = this.links.get(key);
+    if (had && had.sig === sig && !had.failed) return had.ready;
+    if (had) this.unlink(key);
+    const l = { sig, state: 'connecting', error: '', room, conn: conn.id, client: null };
+    this.links.set(key, l);
+    l.ready = (async () => {
+      const u = new URL(conn.url);
+      let addr;
+      try { addr = await this.check(u, conn.by); } catch (e) { l.failed = true; this.linkState(l, 'error', e.message); throw e; }
+      if (this.links.get(key) !== l) throw new Error('The connection changed');
+      const host = u.hostname.replace(/^\[|\]$/g, '');
+      const secure = u.protocol === 'mqtts:' || u.protocol === 'wss:';
+      const port = Number(u.port) || { 'mqtt:': 1883, 'mqtts:': 8883, 'ws:': 80, 'wss:': 443 }[u.protocol];
+      const pinned = (h, o, cb) => (o?.all ? cb(null, [addr]) : cb(null, addr.address, addr.family));
+      const stream = () => {
+        if (u.protocol === 'ws:' || u.protocol === 'wss:') {
+          const ws = new WebSocket(u.toString(), ['mqtt'], { lookup: pinned, handshakeTimeout: LIMITS.timeout, followRedirects: false, ...(secure && { servername: net.isIP(host) ? undefined : host }) });
+          return createWebSocketStream(ws);
+        }
+        return secure ? tls.connect({ host: addr.address, port, servername: net.isIP(host) ? undefined : host }) : net.connect({ host: addr.address, port });
+      };
+      const client = new MqttClient(stream, {
+        protocolVersion: 4, clean: true, keepalive: 60, reconnectPeriod: 15000, connectTimeout: 10000,
+        clientId: `lantern-${room.id.slice(0, 20)}-${crypto.randomBytes(4).toString('hex')}`,
+        ...(conn.auth === 'user' && conn.user && { username: conn.user, password: secret }),
+      });
+      l.client = client;
+      client.on('connect', () => {
+        this.linkState(l, 'connected', '');
+        if (conn.topics?.length) client.subscribe(conn.topics, { qos: 0 }, (e) => { if (e) this.linkState(l, 'error', `Couldn’t listen to the topics: ${e.message}`); });
+      });
+      client.on('reconnect', () => this.linkState(l, 'connecting', l.error));
+      client.on('error', (e) => this.linkState(l, 'error', /not authorized|bad user/i.test(e.message) ? 'The broker refused the user name or password' : e.code === 'ECONNREFUSED' ? 'Nothing answered at that address (is it running? right port?)' : e.message));
+      client.on('close', () => { if (l.state === 'connected') this.linkState(l, 'connecting', ''); });
+      client.on('message', (topic, payload) => {
+        if (payload.length > LIMITS.mqttPayload) return;
+        if (!(conn.topics || []).some((f) => topicMatches(f, topic))) return;
+        try { this.onMqtt?.(l.room, conn, topic, payload); } catch (e) { this.log(`connect mqtt: ${e.message}`); }
+      });
+      return l;
+    })();
+    l.ready.catch(() => {});
+    return l.ready;
+  }
+  linkState(l, state, error) {
+    if (l.state === state && l.error === error) return;
+    l.state = state; l.error = String(error || '').slice(0, 200);
+    this.onStatus?.(l.room);
+  }
+  unlink(key) {
+    const l = this.links.get(key);
+    if (!l) return;
+    this.links.delete(key);
+    try { l.client?.end(true); } catch { /* gone */ }
+  }
+  /** After connections change (or a game loads): links for connections that listen, none for deleted ones. */
+  syncLinks(room) {
+    const cx = room.connect;
+    const keep = new Set();
+    for (const c of cx?.connections || []) {
+      if (c.kind !== 'mqtt') continue;
+      const key = `${room.id}:${c.id}`;
+      if (c.topics?.length || this.links.has(key)) { keep.add(key); this.link(room, c).catch(() => {}); }
+    }
+    for (const key of [...this.links.keys()]) if (key.startsWith(`${room.id}:`) && !keep.has(key)) this.unlink(key);
+  }
+  linkStatus(room) {
+    const out = {};
+    for (const [key, l] of this.links) if (key.startsWith(`${room.id}:`)) out[l.conn] = { state: l.state, error: l.error };
+    return out;
+  }
+  closeRoom(roomId) { for (const key of [...this.links.keys()]) if (key.startsWith(`${roomId}:`)) this.unlink(key); }
+  stop() { for (const key of [...this.links.keys()]) this.unlink(key); }
+
+  /** Publish a request's message. Waits up to 5 s for the broker the first time. */
+  async publish(room, conn, req, ev) {
+    const topic = fillText(req.path, ev).trim();
+    try { cleanTopic(topic); } catch (e) { throw new Error(`The topic “${topic.slice(0, 60)}”: ${e.message}`); }
+    const payload = mqttPayload(req.body, ev);
+    if (Buffer.byteLength(payload) > LIMITS.mqttPayload) throw new Error('That message is bigger than 64 KB');
+    const started = Date.now();
+    const l = await this.link(room, conn);
+    if (l.state !== 'connected') {
+      await new Promise((res, rej) => {
+        const t = setTimeout(() => { cleanup(); rej(new Error(l.error || 'The broker didn’t answer within 5 seconds')); }, LIMITS.timeout);
+        const ok = () => { cleanup(); res(); };
+        const cleanup = () => { clearTimeout(t); l.client.off('connect', ok); };
+        l.client.on('connect', ok);
+      });
+    }
+    await new Promise((res, rej) => l.client.publish(topic, payload, { qos: 0, retain: !!req.retain }, (e) => (e ? rej(e) : res())));
+    return { topic, payload, ms: Date.now() - started };
   }
 
   /** Something for the log (the newest last), and tell the GM's page. */

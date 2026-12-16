@@ -1,9 +1,14 @@
 // Lantern Connect: the GM's integrations page. Pure parts, shared by the server (connect.js at the root), the
 // browser (public/js/connect.js) and the tests.
 //
-//   connection: { id, kind 'ha' | 'web', name, url (the base address), auth 'bearer' | 'header' | 'none',
+//   connection: { id, kind 'ha' | 'web' | 'mqtt', name, url (the base address), auth 'bearer' | 'header' | 'user' | 'none',
 //                 header (the header's name for 'header'), allowLocks (Home Assistant: lock and alarm services),
 //                 by (the GM who made it), hasSecret } — the secret itself is kept apart (encrypted, never sent out)
+//                 MQTT: url mqtt:// mqtts:// ws:// wss://, user (with auth 'user'; the password is the secret),
+//                 topics (filters Connect listens to: each message is an `mqtt` event)
+//   request on an MQTT connection: path = the topic it publishes to, retain; the body is JSON or plain text
+//   broker:     { on, key } Lantern's own MQTT endpoint (wss://<server>/mqtt) for this game: user = the game,
+//                 password = key; topics lantern/<game>/<event type> out, lantern/<game>/in/… in
 //   request:    { id, name, connection, method, path, body (JSON text with {{blanks}}), on: [subscription…], enabled }
 //   subscription: { type (an event type), field (a blank's path, or ''), op, value }
 //   hook:       { id (the secret part of its address), name, enabled, action: { kind, text, ref } }
@@ -13,9 +18,11 @@
 export const KINDS = {
   ha: { label: 'Home Assistant', blurb: 'Your Home Assistant: turn on scenes, run scripts, fire events for its automations.', auth: 'bearer', url: 'http://homeassistant.local:8123' },
   web: { label: 'Web address', blurb: 'Any web address that takes JSON: Node-RED, a Discord webhook, your own gadget.', auth: 'none', url: 'https://' },
+  mqtt: { label: 'MQTT broker', blurb: 'An MQTT broker on the internet (Mosquitto, EMQX, HiveMQ Cloud): publish to topics, and listen to topics.', auth: 'user', url: 'mqtts://' },
 };
 export const METHODS = ['POST', 'GET', 'PUT', 'PATCH', 'DELETE'];
-export const AUTHS = { bearer: 'Bearer token (Authorization header)', header: 'A header of its own', none: 'No key' };
+export const AUTHS = { bearer: 'Bearer token (Authorization header)', header: 'A header of its own', user: 'User name and password', none: 'No key' };
+const AUTHS_FOR = { ha: ['bearer', 'header', 'none'], web: ['bearer', 'header', 'none'], mqtt: ['user', 'none'] };
 
 // what a request can listen for: the device API's events (only what every player can see), plus Connect's own
 export const EVENTS = {
@@ -30,6 +37,7 @@ export const EVENTS = {
   flash: 'A flash (lightning, a gunshot)',
   clocks: 'A progress clock changes',
   webhook: 'One of your incoming webhooks is called',
+  mqtt: 'A message arrives on an MQTT topic you listen to',
 };
 export const OPS = { any: 'always', eq: 'is', ne: 'isn’t', gt: 'is above', lt: 'is below', has: 'contains', yes: 'is true', no: 'is false' };
 
@@ -47,42 +55,104 @@ export const BLANKS = {
   flash: ['color'],
   clocks: ['clocks'],
   webhook: ['hook', 'data'],
+  mqtt: ['topic', 'text', 'data', 'connection'],
+  logic: ['who', 'roll.total', 'roll.label', 'text', 'trigger'],
 };
 
 // Home Assistant services hidden unless the GM ticks a box (HA's docs warn against locks and alarms from webhooks)
 export const RISKY_DOMAINS = ['lock', 'alarm_control_panel'];
 
-export const LIMITS = { connections: 20, requests: 60, hooks: 20, subs: 6, body: 8000, path: 400, log: 200, logDays: 7, answer: 64 * 1024, timeout: 5000, perSecond: 20, hookRate: 30 };
+export const LIMITS = { topics: 5, topic: 200, brokerClients: 5, mqttPayload: 64 * 1024, connections: 20, requests: 60, hooks: 20, subs: 6, body: 8000, path: 400, log: 200, logDays: 7, answer: 64 * 1024, timeout: 5000, perSecond: 20, hookRate: 30 };
 
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const okId = (s) => (/^[a-z0-9]{4,40}$/i.test(String(s || '')) ? String(s) : null);
 const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
 /** A base address the GM typed: http(s), no user:password, no #, trailing slash dropped. Throws with what to fix. */
-export function cleanBase(raw) {
+export function cleanBase(raw, kind = 'web') {
   const s = text(raw, 300);
-  if (!s) throw new Error('Type the address, e.g. http://homeassistant.local:8123');
+  const mq = kind === 'mqtt';
+  if (!s) throw new Error(mq ? 'Type the broker’s address, e.g. mqtts://broker.example.com:8883' : 'Type the address, e.g. http://homeassistant.local:8123');
   let u;
-  try { u = new URL(s); } catch { throw new Error(`“${s.slice(0, 60)}” isn’t a web address: it starts with http:// or https://`); }
-  if (!/^https?:$/.test(u.protocol)) throw new Error('Addresses start with http:// or https://');
+  try { u = new URL(s); } catch { throw new Error(mq ? `“${s.slice(0, 60)}” isn’t a broker address: it starts with mqtt://, mqtts://, ws:// or wss://` : `“${s.slice(0, 60)}” isn’t a web address: it starts with http:// or https://`); }
+  if (mq ? !/^(mqtts?|wss?):$/.test(u.protocol) : !/^https?:$/.test(u.protocol)) throw new Error(mq ? 'Broker addresses start with mqtt://, mqtts://, ws:// or wss://' : 'Addresses start with http:// or https://');
+  if (mq && !u.hostname) throw new Error('Put the broker’s name or address after the ://');
   if (u.username || u.password) throw new Error('Leave the user and password out of the address: put the key in the key box');
   u.hash = '';
   return u.toString().replace(/\/+$/, '');
 }
 
 export function cleanConnection(c = {}, old = {}) {
-  const kind = KINDS[c.kind] ? c.kind : KINDS[old.kind] ? old.kind : 'web';
-  const auth = AUTHS[c.auth] ? c.auth : old.auth || KINDS[kind].auth;
-  return {
+  const kind = KINDS[old.kind] ? old.kind : KINDS[c.kind] ? c.kind : 'web'; // a connection keeps its kind
+  const want = c.auth ?? old.auth;
+  const auth = AUTHS_FOR[kind].includes(want) ? want : KINDS[kind].auth;
+  const out = {
     id: okId(old.id) || okId(c.id) || rid(),
     kind,
     name: text(c.name ?? old.name, 60) || KINDS[kind].label,
-    url: cleanBase(c.url ?? old.url),
+    url: cleanBase(c.url ?? old.url, kind),
     auth,
     header: auth === 'header' ? (/^[A-Za-z0-9-]{1,60}$/.test(String(c.header ?? old.header ?? '')) ? String(c.header ?? old.header) : 'X-Api-Key') : '',
     allowLocks: kind === 'ha' && !!(c.allowLocks ?? old.allowLocks),
     by: text(old.by || c.by, 60),
   };
+  if (kind === 'mqtt') {
+    out.user = auth === 'user' ? text(c.user ?? old.user, 100) : '';
+    const raw = c.topics ?? old.topics;
+    const list = (Array.isArray(raw) ? raw : String(raw || '').split(/[\n,]+/)).map((t) => String(t).trim()).filter(Boolean);
+    out.topics = [...new Set(list.map((t) => cleanTopic(t, { filter: true })))].slice(0, LIMITS.topics);
+  }
+  return out;
+}
+
+/** An MQTT topic (or, with `filter`, a topic filter with + and #). Throws with what to fix. */
+export function cleanTopic(raw, { filter = false } = {}) {
+  const t = String(raw ?? '').trim();
+  if (!t) throw new Error('Type the topic, e.g. lantern/rolls');
+  if (t.length > LIMITS.topic) throw new Error(`Topics are at most ${LIMITS.topic} letters`);
+  if (/[\u0000-\u001f]/.test(t)) throw new Error('A topic can’t have line breaks in it');
+  if (t.startsWith('$')) throw new Error('Topics starting with $ belong to the broker');
+  if (!filter && /[+#]/.test(t)) throw new Error('A topic you publish to can’t have + or # in it (those are for listening)');
+  if (filter) {
+    const parts = t.split('/');
+    parts.forEach((p, i) => {
+      if (p.includes('#') && (p !== '#' || i !== parts.length - 1)) throw new Error('# goes on its own at the end, e.g. home/#');
+      if (p.includes('+') && p !== '+') throw new Error('+ stands for one whole level, e.g. home/+/state');
+    });
+    if (t === '#') throw new Error('Listening to every topic (#) is too much: narrow it, e.g. lantern/#');
+  }
+  return t;
+}
+
+/** Does a topic match a filter (with + and #)? */
+export function topicMatches(filter, topic) {
+  const f = String(filter).split('/');
+  const t = String(topic).split('/');
+  for (let i = 0; i < f.length; i++) {
+    if (f[i] === '#') return true;
+    if (i >= t.length) return false;
+    if (f[i] !== '+' && f[i] !== t[i]) return false;
+  }
+  return f.length === t.length;
+}
+
+/** What an MQTT message turns into: the event's `text`, and `data` if it's JSON. */
+export function mqttEvent(topic, payload, connection = '') {
+  const textOf = typeof Buffer !== 'undefined' && Buffer.isBuffer(payload) ? payload.toString('utf8') : String(payload ?? '');
+  let data = null;
+  try { data = JSON.parse(textOf); } catch { /* plain text */ }
+  return { type: 'mqtt', topic: String(topic), connection, text: textOf.slice(0, 4000), data };
+}
+
+/** The bytes an MQTT request publishes for an event: JSON bodies are filled like a web request's; other text
+ *  has its blanks filled as text (e.g. ON, or {{roll.total}}); no body = the whole event as JSON. */
+export function mqttPayload(body, ev) {
+  const b = String(body || '');
+  if (!b.trim()) return JSON.stringify(ev);
+  if (/^\s*[[{"]/.test(b) || /^\s*\{\{[^}]*\}\}\s*$/.test(b)) {
+    try { return JSON.stringify(fillBody(b, ev)); } catch { /* not JSON after all: send it as text */ }
+  }
+  return fillText(b, ev);
 }
 
 export function cleanSub(s = {}) {
@@ -98,19 +168,21 @@ const cleanPath = (p) => (/^[A-Za-z_][\w]*(\.[\w]+){0,5}$/.test(String(p || ''))
 /** A request: throws with what to fix (a body that isn't JSON once its blanks are filled, a path that isn't a path). */
 export function cleanRequest(r = {}, old = {}, connections = []) {
   const method = METHODS.includes(String(r.method || '').toUpperCase()) ? String(r.method).toUpperCase() : 'POST';
-  const path = text(r.path ?? old.path, LIMITS.path);
-  if (path && !path.startsWith('/') && !path.startsWith('?')) throw new Error('The path starts with / (e.g. /api/events/lantern_roll), or leave it empty');
-  const body = String(r.body ?? old.body ?? '').slice(0, LIMITS.body);
-  if (body.trim() && method !== 'GET') {
-    try { fillBody(body, sampleEvent('roll')); } catch (e) { throw new Error(`The JSON body doesn’t work: ${e.message}`); }
-  }
   const connection = okId(r.connection) && connections.some((c) => c.id === r.connection) ? r.connection : connections[0]?.id || '';
   if (!connection) throw new Error('Add a connection first (Connections tab)');
+  const mq = connections.find((c) => c.id === connection)?.kind === 'mqtt';
+  const path = mq ? cleanTopic(r.path ?? old.path) : text(r.path ?? old.path, LIMITS.path);
+  if (!mq && path && !path.startsWith('/') && !path.startsWith('?')) throw new Error('The path starts with / (e.g. /api/events/lantern_roll), or leave it empty');
+  const body = String(r.body ?? old.body ?? '').slice(0, LIMITS.body);
+  if (!mq && body.trim() && method !== 'GET') {
+    try { fillBody(body, sampleEvent('roll')); } catch (e) { throw new Error(`The JSON body doesn’t work: ${e.message}`); }
+  }
   return {
     id: okId(old.id) || okId(r.id) || rid(),
     name: text(r.name ?? old.name, 60) || 'Request',
-    connection, method, path,
-    body: method === 'GET' ? '' : body,
+    connection, method: mq ? 'PUBLISH' : method, path,
+    body: !mq && method === 'GET' ? '' : body,
+    ...(mq && { retain: !!(r.retain ?? old.retain) }),
     on: (Array.isArray(r.on) ? r.on : []).map(cleanSub).filter(Boolean).slice(0, LIMITS.subs),
     enabled: r.enabled !== false,
   };
@@ -149,11 +221,12 @@ export function cleanConnect(raw = {}) {
     if (requests.length >= LIMITS.requests) break;
   }
   const hooks = (Array.isArray(raw.hooks) ? raw.hooks : []).map((h) => cleanHook(h, h)).filter((h) => h.id).slice(0, LIMITS.hooks);
+  const broker = { on: !!raw.broker?.on, key: /^[a-f0-9]{32}$/.test(String(raw.broker?.key || '')) ? raw.broker.key : '' };
   const secrets = {};
   for (const c of connections) if (typeof raw.secrets?.[c.id] === 'string' && raw.secrets[c.id].length < 4000) secrets[c.id] = raw.secrets[c.id];
   const now = Date.now();
   const log = (Array.isArray(raw.log) ? raw.log : []).filter((l) => l && now - (l.at || 0) < LIMITS.logDays * 864e5).slice(-LIMITS.log);
-  return { connections, requests, hooks, secrets, log };
+  return { connections, requests, hooks, secrets, log, broker };
 }
 
 // ---------- blanks ----------
@@ -236,6 +309,8 @@ export function sampleEvent(type = 'roll') {
     flash: { color: '#ffffff' },
     clocks: { clocks: [{ name: 'Alarm', filled: 3, size: 6 }] },
     webhook: { hook: 'Doorbell', data: { pressed: true } },
+    mqtt: { topic: 'home/doorbell', connection: 'My broker', text: '{"pressed":true}', data: { pressed: true } },
+    logic: { who: 'Portia', gm: false, trigger: 'Dice rolled', roll: { label: 'Attack', total: 25 }, text: '' },
   };
   return { ...base, ...(extra[type] || {}) };
 }
@@ -316,8 +391,109 @@ export const TEMPLATES = [
       body: '{\n  "content": "🎲 {{roll.who}} rolled {{roll.label}}: **{{roll.total}}**",\n  "allowed_mentions": { "parse": [] }\n}' },
   },
   {
+    id: 'mqtt-rolls', kind: 'mqtt', name: 'Publish rolls to MQTT',
+    about: 'Publishes each public roll as JSON to lantern/<your game>/roll on your broker, for Home Assistant, Node-RED or anything else that speaks MQTT.',
+    request: { name: 'MQTT: rolls', path: 'lantern/{{game}}/roll', on: [{ type: 'roll' }],
+      body: '{ "who": "{{roll.who}}", "label": "{{roll.label}}", "total": {{roll.total}}, "crit": {{roll.crit}}, "fumble": {{roll.fumble}} }' },
+  },
+  {
+    id: 'mqtt-scene', kind: 'mqtt', name: 'Keep the map’s name on an MQTT topic',
+    about: 'Publishes the map’s name to lantern/<your game>/scene, kept by the broker (retained), so whatever listens always knows where the party is.',
+    request: { name: 'MQTT: scene', path: 'lantern/{{game}}/scene', retain: true, on: [{ type: 'scene' }], body: '{{scene.name}}' },
+  },
+  {
     id: 'web-everything', kind: 'web', name: 'Send every event (Node-RED)',
     about: 'Posts each event as it happens, untouched, for Node-RED or your own code.',
     request: { name: 'Every event', method: 'POST', path: '', on: Object.keys(EVENTS).filter((t) => t !== 'webhook').slice(0, 6).map((type) => ({ type })), body: '' },
   },
 ];
+
+// ---------- .lantern-connect files (and the marketplace's Connect templates) ----------
+// { lantern: 'connect', version: 1, name, about, connections: [{ ref, kind, name, url, auth, header, user, topics,
+//   allowLocks }], requests: [{ …request, connection: ref }], hooks: [{ name, enabled, action }] }
+// Never any keys or passwords, and never a webhook's secret address: whoever opens it types their own keys, and
+// each webhook gets a new address.
+export const BUNDLE_LIMITS = { connections: 10, requests: 30, hooks: 10, size: 200 * 1024 };
+
+/** This game's Connect (or the parts named) as a file's contents. */
+export function makeBundle(cx, { name = '', about = '', requests = null, hooks = null } = {}) {
+  const reqs = (cx.requests || []).filter((r) => !requests || requests.includes(r.id));
+  const used = new Set(reqs.map((r) => r.connection));
+  const conns = (cx.connections || []).filter((c) => used.has(c.id) || (!requests && !hooks));
+  const ref = (id) => `c${conns.findIndex((c) => c.id === id) + 1}`;
+  return {
+    lantern: 'connect', version: 1,
+    name: text(name, 80) || 'Lantern Connect', about: text(about, 500),
+    connections: conns.map((c) => ({ ref: ref(c.id), kind: c.kind, name: c.name, url: c.url, auth: c.auth, ...(c.header && { header: c.header }), ...(c.kind === 'mqtt' && { user: '', topics: c.topics }), ...(c.allowLocks && { allowLocks: true }) })),
+    requests: reqs.map((r) => ({ name: r.name, connection: ref(r.connection), method: r.method, path: r.path, body: r.body, on: r.on, enabled: r.enabled, ...(r.retain && { retain: true }) })),
+    hooks: (cx.hooks || []).filter((h) => (hooks ? hooks.includes(h.id) : !requests)).map((h) => ({ name: h.name, enabled: h.enabled, action: { kind: h.action.kind, text: h.action.text } })),
+  };
+}
+
+/** A file someone opened (or a marketplace template), checked. Throws with what's wrong. */
+export function cleanBundle(raw) {
+  let b = raw;
+  if (typeof b === 'string') {
+    if (b.length > BUNDLE_LIMITS.size) throw new Error('That file is too big for a Connect file');
+    try { b = JSON.parse(b); } catch { throw new Error('That isn’t a Lantern Connect file (it isn’t JSON)'); }
+  }
+  if (!b || typeof b !== 'object' || b.lantern !== 'connect') throw new Error('That isn’t a Lantern Connect file');
+  if (JSON.stringify(b).length > BUNDLE_LIMITS.size) throw new Error('That file is too big for a Connect file');
+  const connections = [];
+  const refs = {};
+  (Array.isArray(b.connections) ? b.connections : []).slice(0, BUNDLE_LIMITS.connections).forEach((c, i) => {
+    let n;
+    try { n = cleanConnection({ ...c, id: undefined, by: '' }); } catch (e) { throw new Error(`Connection “${text(c?.name, 40)}”: ${e.message}`); }
+    n.id = `ref${i + 1}x`; // ids inside the file; adoptBundle gives real ones
+    refs[text(c?.ref, 20) || n.id] = n.id;
+    connections.push(n);
+  });
+  const requests = [];
+  for (const r of (Array.isArray(b.requests) ? b.requests : []).slice(0, BUNDLE_LIMITS.requests)) {
+    const id = Object.hasOwn(refs, String(r?.connection)) ? refs[r.connection] : null;
+    if (!id) throw new Error(`Request “${text(r?.name, 40)}” uses a connection that isn’t in the file`);
+    try { requests.push(cleanRequest({ ...r, id: undefined, connection: id }, {}, connections)); } catch (e) { throw new Error(`Request “${text(r?.name, 40)}”: ${e.message}`); }
+  }
+  const hooks = (Array.isArray(b.hooks) ? b.hooks : []).slice(0, BUNDLE_LIMITS.hooks).map((h) => {
+    const c = cleanHook({ ...h, id: undefined, action: { kind: ['chat', 'gmchat', 'none'].includes(h?.action?.kind) ? h.action.kind : 'none', text: h?.action?.text } });
+    return { name: c.name, enabled: c.enabled, action: c.action }; // cues, handouts and scenes are the game's own: set them after
+  });
+  if (!connections.length && !hooks.length) throw new Error('There’s nothing in that file');
+  return { lantern: 'connect', version: 1, name: text(b.name, 80) || 'Lantern Connect', about: text(b.about, 500), connections, requests, hooks };
+}
+
+/** What a template would add, in plain words (shown before it's added, and on its marketplace card). */
+export function bundleSummary(b) {
+  const kinds = [...new Set(b.connections.map((c) => KINDS[c.kind].label))];
+  const listens = [...new Set(b.requests.flatMap((r) => r.on.map((o) => EVENTS[o.type]?.toLowerCase())).filter(Boolean))];
+  return {
+    connections: b.connections.length, requests: b.requests.length, hooks: b.hooks.length, kinds,
+    addresses: b.connections.map((c) => c.url),
+    text: [`${b.connections.length} connection${b.connections.length === 1 ? '' : 's'} (${kinds.join(', ') || 'none'})`,
+      `${b.requests.length} request${b.requests.length === 1 ? '' : 's'}`, b.hooks.length && `${b.hooks.length} incoming webhook${b.hooks.length === 1 ? '' : 's'}`].filter(Boolean).join(', ')
+      + (listens.length ? `. Sends when: ${listens.slice(0, 4).join('; ')}` : ''),
+  };
+}
+
+/** Add a checked bundle to a game's Connect. New ids everywhere; `newHookId` makes each webhook's secret address.
+ *  Returns { connections, requests, hooks, needKeys: [connection names that need a key typed in] }. Throws if it won't fit. */
+export function adoptBundle(cx, b, { by = '', newHookId }) {
+  if (cx.connections.length + b.connections.length > LIMITS.connections) throw new Error(`That would be more than ${LIMITS.connections} connections: delete some first`);
+  if (cx.requests.length + b.requests.length > LIMITS.requests) throw new Error(`That would be more than ${LIMITS.requests} requests: delete some first`);
+  if (cx.hooks.length + b.hooks.length > LIMITS.hooks) throw new Error(`That would be more than ${LIMITS.hooks} webhooks: delete some first`);
+  const ids = {};
+  const taken = new Set(cx.connections.map((c) => c.name));
+  const fresh = b.connections.map((c) => {
+    let name = c.name;
+    for (let i = 2; taken.has(name); i++) name = `${c.name} ${i}`;
+    taken.add(name);
+    const n = cleanConnection({ ...c, id: undefined, name, by });
+    ids[c.id] = n.id;
+    return n;
+  });
+  const all = [...cx.connections, ...fresh];
+  const reqs = b.requests.map((r) => cleanRequest({ ...r, id: undefined, connection: ids[r.connection] }, {}, all));
+  const hooks = b.hooks.map((h) => cleanHook({ ...h, id: newHookId() }));
+  cx.connections.push(...fresh); cx.requests.push(...reqs); cx.hooks.push(...hooks);
+  return { connections: fresh.length, requests: reqs.length, hooks: hooks.length, needKeys: fresh.filter((c) => c.auth !== 'none').map((c) => c.name), ids: { requests: reqs.map((r) => r.id), hooks: hooks.map((h) => h.id) } };
+}

@@ -24,10 +24,11 @@ export const NPC_TYPES = {
   drifter: { name: 'Drifter', jacket: ['ragged', 'cloak', 'fur', 'coat'], hat: ['hood', 'hat', 'cap'], hold: ['melee', 'pistol', 'goods'], base: ['desert', 'wild', 'rust', 'snow'] },
 };
 
-/** Reads a manifest (from public/tokenparts/manifest.json) into the parts that are usable. */
+/** Reads a manifest (from public/tokenparts/manifest.json) into the parts that are usable: strictly top-down ones
+ * (parts marked view: 'front', which show a face, visor or mask, stay in the manifest but are never offered). */
 export function partsOf(manifest) {
   const parts = Array.isArray(manifest?.parts) ? manifest.parts : [];
-  return parts.filter((p) => PART_KINDS.includes(p?.kind) && typeof p.id === 'string' && typeof p.sheet === 'string');
+  return parts.filter((p) => PART_KINDS.includes(p?.kind) && typeof p.id === 'string' && typeof p.sheet === 'string' && p.view !== 'front');
 }
 
 /** The file a part is served from, under /tokenparts/. */
@@ -90,8 +91,9 @@ export function placeSlots(slots, sizeOf) {
   const jx = S / 2 - hole[0] * jw, jy = S / 2 - hole[1] * jh - 10;
   const add = (slot, part, x, y, w) => { if (part) { const s = sizeOf(part); out.push({ slot, part, x, y, w, h: (s.h / s.w) * w }); } };
   if (slots.base) add('base', slots.base, 0, 0, S);
+  if (J) add('jacket', J, jx, jy, jw);
   if (slots.both) { const w = L.body * slots.both.u; add('both', slots.both, S / 2 - w / 2, jy + jh * L.pairY, w); }
-  if (!slots.both) {
+  else {
     for (const side of ['left', 'right']) {
       const p = slots[side];
       if (!p) continue;
@@ -100,7 +102,6 @@ export function placeSlots(slots, sizeOf) {
       add(side, p, x, jy + jh * L.armY, w);
     }
   }
-  if (J) add('jacket', J, jx, jy, jw);
   const H = slots.head;
   const hw = H ? L.head * H.u : 0;
   const cx = S / 2, cy = S / 2 + L.headY;

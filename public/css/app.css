@@ -1068,6 +1068,52 @@ canvas.dice3d { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-
 .clock .tools { grid-column: 2; display: none; }
 .clock:hover .tools { display: block; }
 .clock:hover .ct { display: none; }
+/* the in-game calendar (calendar.js): the date on the map, and the Calendar window */
+.calendar-chip { position: absolute; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; background: #18181bdd; border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px; color: var(--text); font-size: 12px; cursor: pointer; backdrop-filter: blur(6px); max-width: calc(100% - 180px); }
+.calendar-chip:hover { border-color: var(--amber); }
+.calendar-chip .cc-date { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-chip .cc-time { color: var(--muted); white-space: nowrap; }
+.calendar-chip .cc-ev { color: var(--amber-2); white-space: nowrap; }
+body.table-display .calendar-chip { font-size: 16px; }
+body.phone .calendar-chip { bottom: 8px; right: 8px; max-width: calc(100% - 120px); }
+.cal-win { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; }
+.cal-now { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.cal-big { font: 600 20px var(--display); color: var(--amber-2); }
+.cal-pass { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+.cal-pass-form { display: flex; gap: 4px; align-items: center; }
+.cal-pass-form input { width: 58px; }
+.cal-settings { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; background: var(--bg-2); }
+.cal-form { display: grid; gap: 6px; }
+.cal-form textarea, .cal-form input:not([type=checkbox]):not([type=color]) { width: 100%; box-sizing: border-box; }
+.cal-form .row input { width: auto; }
+.cal-nav { display: flex; align-items: center; gap: 4px; }
+.cal-nav b { flex: 1; text-align: center; }
+.cal-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.cal-grid th { font-size: 11px; color: var(--muted); font-weight: 500; padding: 2px; }
+.cal-grid td { border: 1px solid var(--line); padding: 0; height: 58px; vertical-align: top; }
+.cal-grid td.pad { background: #0003; }
+.cal-grid td button { width: 100%; height: 100%; min-height: 58px; background: none; border: 0; color: var(--text); cursor: pointer; padding: 3px; text-align: left; display: flex; flex-direction: column; gap: 2px; overflow: hidden; position: relative; }
+.cal-grid td button:hover { background: #ffffff0a; }
+.cal-grid td b { font-size: 12px; font-weight: 600; }
+.cal-grid td.past b { color: var(--muted); }
+.cal-grid td.now { background: #e8a33d2e; }
+.cal-grid td.now b { color: var(--amber-2); }
+.cal-grid td.sel { outline: 2px solid var(--amber); outline-offset: -2px; }
+.cal-grid .moon { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 11px; }
+.cal-grid .ev { font-size: 10px; line-height: 1.25; border-left: 3px solid var(--ev, var(--amber)); padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-grid .ev.secret { opacity: .7; font-style: italic; }
+.cal-grid .more { font-size: 10px; color: var(--muted); }
+.cal-day { border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 6px; }
+.cal-day-hd { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+.cal-ev { border-left: 3px solid var(--ev, var(--amber)); padding: 4px 8px; background: var(--bg-2); border-radius: 0 6px 6px 0; }
+.cal-ev.secret { border-style: dashed; opacity: .85; }
+.cal-ev-hd { display: flex; align-items: center; gap: 6px; }
+.cal-ev .tools { margin-left: auto; }
+.cal-ev .tools button { background: none; border: 0; color: var(--text); cursor: pointer; padding: 2px 4px; }
+.cal-ev .md p { margin: 4px 0 0; }
+.cal-soon h4 { margin: 0 0 4px; }
+.cal-soon-row { display: grid; grid-template-columns: 9em 1fr auto; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); padding: 4px 2px; cursor: pointer; font-size: 12px; }
+.cal-soon-row:hover { background: #ffffff0a; }
 /* free music (freemusic.js) */
 .fm-moods { display: flex; flex-wrap: wrap; gap: 4px; }
 .fm-moods .chip { border: 1px solid var(--line-2); background: var(--bg-2); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }

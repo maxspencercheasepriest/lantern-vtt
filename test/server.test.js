@@ -1151,6 +1151,42 @@ test('progress clocks: the GM adds and fills them, secret ones stay with the GM,
   } finally { gm.close(); pl.close(); }
 });
 
+test('in-game calendar: the ruleset’s default, the GM moves time on, events are announced, secret ones stay with the GM', async () => {
+  const gm = client(), pl = client();
+  try {
+    let seen = next(pl, 'calendar');
+    await emit(gm, 'join', { room: 'calendar-test', name: 'Flick', gmPassword: 'secret' });
+    await emit(gm, 'settings:update', { ruleset: 'coc7' });
+    await emit(pl, 'join', { room: 'calendar-test', name: 'Portia' });
+    let cal = await seen;
+    assert.equal(cal.kind, 'gregorian');
+    assert.equal(cal.show, true);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal((await emit(pl, 'calendar:advance', { days: 1 })).error, 'GM only');
+    await emit(gm, 'calendar:event:save', { title: 'The ship sails', day: cal.day + 2 });
+    await emit(gm, 'calendar:event:save', { title: 'The ritual', day: cal.day + 2, secret: true });
+    seen = next(pl, 'calendar');
+    const chats = [];
+    const listen = (m) => chats.push(...(Array.isArray(m) ? m : [m]));
+    pl.on('chat', listen);
+    const res = await emit(gm, 'calendar:advance', { days: 3 });
+    assert.equal(res.day, cal.day + 3);
+    cal = await seen;
+    assert.deepEqual(cal.events.map((e) => e.title), ['The ship sails'], 'players don’t get secret events');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.ok(chats.some((m) => /3 days pass\. It is now Sunday 18 January 1925/.test(m.text)), chats.map((m) => m.text).join(' | '));
+    assert.ok(chats.some((m) => /The ship sails/.test(m.text)));
+    assert.ok(!chats.some((m) => /ritual/.test(m.text)), 'the secret event isn’t told to players');
+    assert.equal((await emit(gm, 'calendar:set', { kind: 'fantasy' })).ok, true);
+    await new Promise((r) => setTimeout(r, 150));
+    seen = next(pl, 'calendar');
+    await emit(gm, 'calendar:set', { date: { year: 1201, month: 2, date: 4 }, minute: 600 });
+    cal = await seen;
+    assert.equal(cal.kind, 'fantasy');
+    assert.equal(cal.minute, 600);
+  } finally { gm.close(); pl.close(); }
+});
+
 test('Traveller market: Traveller games only; GM opens it; a player buys onto their own sheet; catalogues stay on the server', async () => {
   const gm = client(), pl = client();
   try {

@@ -38,6 +38,7 @@ import { initLifePath } from './lifepath-ui.js';
 import { initTravMarket } from './travmarket-ui.js';
 import { initPools } from './pools.js';
 import { initClocks, addClock } from './clocks.js';
+import { initCalendar, openCalendar } from './calendar.js';
 
 // In the Android app the interface is local and the server is wherever the player points it.
 const socket = APP ? io(SERVER || 'http://invalid.local', { autoConnect: !!SERVER }) : io({ autoConnect: true });
@@ -522,6 +523,8 @@ initTravMarket(socket);
 initPools(socket);
 initClocks(socket);
 $('#add-clock')?.addEventListener('click', addClock);
+initCalendar(socket);
+$('#open-calendar')?.addEventListener('click', openCalendar);
 initShare();
 initCombat(socket);
 initVideo(socket);

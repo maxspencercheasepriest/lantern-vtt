@@ -33,6 +33,7 @@ import { cleanDiceStyle, FINISHES, materialsIn, cleanDiceSets } from './shared/d
 import { cleanTokenLib } from './shared/tokenstyle.js';
 import { sortArt, cleanArtIndex, MAX_ART as ART_MAX, MAX_COLLECTIONS as ART_COLLECTIONS } from './shared/tokenart.js';
 import { okTheme } from './shared/themes.js';
+import * as CAL from './shared/calendar.js';
 import { SETTINGS, okSetting } from './shared/settings.js';
 import { FreeMusic, searchPieces, creditFor, MOODS } from './freemusic.js';
 import { HueLights } from './lights.js';
@@ -237,7 +238,7 @@ export function startServer(opts = {}) {
       npcs: [],       // the GM's NPC library: { id, name, system, group, about, image, data } (shared/npcsheet.js)
     };
   }
-  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market });
+  const persisted = ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio, propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar }) => ({ id, scenes, activeScene: active, sheets, chat, settings, combat, notes, noteFolders, audio: SB.saveAudio(audio), propState, propShares, handouts, page, played, diceStyles, tables, npcs, clocks, cues, sceneLog, displayKey, deviceKeys, webhooks, market, calendar: calendar || undefined });
 
   function getRoom(id) {
     if (rooms.has(id)) return rooms.get(id);
@@ -257,6 +258,7 @@ export function startServer(opts = {}) {
     room.tables = Array.isArray(room.tables) ? room.tables : [];
     room.npcs = Array.isArray(room.npcs) ? room.npcs : [];
     room.noteFolders = cleanNoteFolders(room.noteFolders);
+    room.calendar = room.calendar ? CAL.cleanCalendar(room.calendar, room.settings?.ruleset) : null; // null = the ruleset's default, until the GM changes it
     // 0.14 shared whole collections ('all' or [names]); now it's page by page. Rebuild from the "shown" cards in chat.
     for (const [coll, v] of Object.entries(room.propShares)) {
       if (v && typeof v === 'object' && !Array.isArray(v)) continue;
@@ -517,6 +519,25 @@ export function startServer(opts = {}) {
   function sendClocks(room) {
     for (const s of room.sockets) s.emit('clocks', clocksFor(room, !!s.data?.isGM));
     devices.changed(room, 'clocks', clocksView(room.clocks));
+  }
+  // the in-game calendar: the ruleset's default until the GM changes something (then it's kept in room.calendar)
+  const calendarOf = (room) => room.calendar || CAL.defaultCalendar(room.settings.ruleset);
+  const keepCalendar = (room) => (room.calendar ||= CAL.cleanCalendar(calendarOf(room), room.settings.ruleset));
+  function sendCalendar(room) {
+    const cal = calendarOf(room);
+    for (const s of room.sockets) s.emit('calendar', CAL.calendarFor(cal, !!s.data?.isGM));
+  }
+  /** Chat lines for a date change: the new date, then events passed on the way (secret ones to the GM only). */
+  function announceDate(room, cal, from, lead) {
+    const when = `${CAL.formatDate(cal, cal.day)}${cal.showTime ? `, ${CAL.formatTime(cal.minute)}` : ''}`;
+    postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `📅 ${lead}It is now ${when}.` });
+    const hits = CAL.eventsBetween(cal, from, cal.day).slice(0, 12);
+    for (const secret of [false, true]) {
+      const list = hits.filter((h) => h.event.secret === secret);
+      if (!list.length) continue;
+      const lines = list.map((h) => `• ${CAL.formatDate(cal, h.day, { short: true })}: ${h.event.title}`).join('\n');
+      postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: secret ? 'gm' : 'all', to: [], text: `📅 ${secret ? 'Secret events' : 'On the calendar'}:\n${lines}` });
+    }
   }
   // table displays (TVs and second screens): their size in inches, for the GM's frame on the map
   const displaysOf = (room) => [...room.sockets].filter((s) => s.data?.display).map((s) => ({ id: s.id, ...(s.data.size || {}) }));
@@ -1796,6 +1817,7 @@ export function startServer(opts = {}) {
       if (me().isGM) { room.cues = cleanCues(room.cues, uid); socket.emit('cues', room.cues); socket.emit('lights', lights.status()); socket.emit('displays', displaysOf(room)); }
       if (room.mood) socket.emit('mood', room.mood);
       socket.emit('clocks', clocksFor(room, me().isGM));
+      socket.emit('calendar', CAL.calendarFor(calendarOf(room), me().isGM));
       if (room.settings.ruleset === 'traveller') socket.emit('market', marketFull(room, me().isGM));
       socket.emit('page', pageFor(room));
       socket.emit('dice:unlocks', diceUnlocks(socket.data.name, { joining: true })); // materials an add-on says you haven't earned yet (and any just earned)
@@ -2515,7 +2537,57 @@ export function startServer(opts = {}) {
       if ('soundOn' in p) room.settings.soundOn = p.soundOn === 'gm' ? 'gm' : 'all';
       // the game's theme: artwork round the map, on the campaign page (and the matching dice in the Dice tab)
       if ('theme' in p) { const t = okTheme(p.theme); if (t === 'none') delete room.settings.theme; else room.settings.theme = t; }
-      sendSettings(room); sendMarket(room); save(room); ok(ack);
+      sendSettings(room); sendMarket(room); if (!room.calendar) sendCalendar(room); save(room); ok(ack);
+    }));
+
+    // ----- the in-game calendar (GM): the world's date and time, and events on it -----
+    socket.on('calendar:set', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      const from = cal.day;
+      if ('kind' in p && CAL.KINDS[p.kind] && p.kind !== cal.kind) {
+        const was = cal.kind;
+        cal.kind = p.kind;
+        if (p.kind === 'custom') cal.def = CAL.cleanDef(p.def || CAL.FANTASY); else delete cal.def;
+        // a date in one calendar means nothing in another: start at that kind's usual date unless one is given
+        // (fantasy and custom both count from year 0, so the day carries over between them)
+        if (!('day' in p) && !('date' in p) && (p.kind === 'gregorian' || was === 'gregorian')) {
+          const d = CAL.defaultCalendar(p.kind === 'gregorian' ? (room.settings.ruleset === 'coc7' ? 'coc7' : '') : 'dnd5e');
+          cal.day = p.kind === 'custom' ? CAL.dayFrom(cal, { year: 1, month: 0, date: 1 }) : d.day;
+        }
+      }
+      if (p.def && cal.kind === 'custom') cal.def = CAL.cleanDef(p.def);
+      if (p.date && typeof p.date === 'object') cal.day = CAL.dayFrom(cal, p.date);
+      else if ('day' in p) cal.day = Math.round(num(p.day, cal.day, -4e6, 4e6));
+      if ('minute' in p) cal.minute = Math.round(num(p.minute, cal.minute, 0, CAL.DAY_MINUTES - 1));
+      if ('show' in p) cal.show = !!p.show;
+      if ('showTime' in p) cal.showTime = !!p.showTime;
+      if (p.announce && (cal.day !== from || 'minute' in p)) announceDate(room, cal, cal.day - 1, ''); // a jump: just the new day's events
+      sendCalendar(room); save(room); ok(ack, { day: cal.day, minute: cal.minute });
+    }));
+    socket.on('calendar:advance', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      const minutes = Math.round(num(p.days, 0, -36500, 36500)) * CAL.DAY_MINUTES + Math.round(num(p.minutes, 0, -525600, 525600));
+      if (!minutes) throw new Error('Pick how much time passes');
+      const from = cal.day;
+      Object.assign(cal, CAL.advance(cal, { minutes }));
+      const span = CAL.spanText(minutes);
+      if (!p.quiet) announceDate(room, cal, from, minutes > 0 ? `${span[0].toUpperCase()}${span.slice(1)} ${/^(1|a) [a-z]+$/.test(span) ? 'passes' : 'pass'}. ` : `The calendar goes back ${span}. `);
+      sendCalendar(room); save(room); ok(ack, { day: cal.day, minute: cal.minute });
+    }));
+    socket.on('calendar:event:save', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      const i = p.id ? cal.events.findIndex((e) => e.id === p.id) : -1;
+      if (p.id && i < 0) throw new Error('That event has gone');
+      if (i < 0 && cal.events.length >= CAL.MAX_EVENTS) throw new Error(`That’s ${CAL.MAX_EVENTS} events: remove some first`);
+      const ev = CAL.cleanEvent({ ...p, id: undefined }, i >= 0 ? cal.events[i] : {}, uid);
+      if (i >= 0) cal.events[i] = ev; else cal.events.push(ev);
+      cal.events.sort((a, b) => a.day - b.day);
+      sendCalendar(room); save(room); ok(ack, { id: ev.id });
+    }));
+    socket.on('calendar:event:delete', gmOnly((p, ack) => {
+      const cal = keepCalendar(room);
+      cal.events = cal.events.filter((e) => e.id !== p.id);
+      sendCalendar(room); save(room); ok(ack);
     }));
 
     // ----- Traveller's market -----

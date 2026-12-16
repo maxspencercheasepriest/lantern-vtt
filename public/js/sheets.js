@@ -319,6 +319,11 @@ function wire(w, id) {
       const r = sys.roll(kind, /^\d+$/.test(arg) ? +arg : arg, data, () => { save(); renderSheet(id); });
       if (!r) return;
       if (r.error) return toast(r.error, true);
+      if (r.action === 'deckplan') {
+        // the deck plan window; the layout the GM (or owner) picks is kept on the sheet
+        const { openDeckPlan } = await import('./deckplan-ui.js');
+        return openDeckPlan({ ship: data, onKeep: editable ? (kept) => { data.deckPlan = kept; save(); } : null });
+      }
       if (r.action === 'develop') {
         if (!editable) return toast('Only the sheet’s owner or the GM can do that', true);
         t.disabled = true;

@@ -236,6 +236,7 @@ const travShip = {
       ${field('Extra DM', numInp(d, 'dm', 'style="width:52px"'))}
       ${rollBtn('sensors', 'Sensors', 'Electronics (Sensors) check, Average 8+')}
       ${rollBtn('init', 'Initiative', '2D + Pilot DM + Thrust')}
+      <button class="rollbtn" data-roll="deckplan" title="Draw this ship's deck plans from its tons, staterooms, cargo and weapons; the GM can make a scene of each deck">🛠 Deck plan</button>
     </div>
     <fieldset><legend>Weapons</legend>
       <div class="list">
@@ -280,6 +281,7 @@ const travShip = {
     }
     if (kind === 'sensors') return { expr: expr('2d6', d.sensorsDM, d.dm), label: `Sensors (${d.name || 'ship'})`, meta: { check } };
     if (kind === 'init') return { expr: expr('2d6', d.pilotDM, d.thrust), label: `Ship initiative (${d.name || 'ship'})` };
+    if (kind === 'deckplan') return { action: 'deckplan' };
   },
 };
 

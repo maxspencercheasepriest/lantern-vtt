@@ -4,6 +4,7 @@
 import { $, esc, store, call, toast, uploadImage, imageSize, uploadZip, isZip } from './util.js';
 import { openGenerator } from './mapgen-ui.js';
 import { openSubsector } from './subsector-ui.js';
+import { openDeckPlan } from './deckplan-ui.js';
 import { serverUrl } from './net.js';
 
 let socket;
@@ -111,7 +112,7 @@ function render() {
       <li class="scene-card add">
         <label title="Add maps as new scenes: pictures, or a .zip of them (or drop them onto the table)"><input type="file" id="scene-files-2" accept="image/*,.zip,application/zip" multiple hidden><span>＋</span><small>Add maps</small></label>
         <button data-act="generate" class="blank" title="Make a battlemap: 1920s (manor, speakeasy, asylum, library, church, town, graveyard, woods, docks) or cyberpunk (office, bar, café, server room, jail, street, badlands, hot zone)">Generate…</button>
-        ${store.settings?.ruleset === 'traveller' ? '<button data-act="subsector" class="blank" title="Make a Traveller subsector: a hex map of star systems with their UWPs, bases, trade codes and routes">Subsector…</button>' : ''}
+        ${store.settings?.ruleset === 'traveller' ? '<button data-act="subsector" class="blank" title="Make a Traveller subsector: a hex map of star systems with their UWPs, bases, trade codes and routes">Subsector…</button><button data-act="deckplan" class="blank" title="Make deck plans for a starship: every deck as a scene, with walls, doors and fittings">Deck plan…</button>' : ''}
         <button data-act="blank" class="blank" title="A scene with no map yet">Blank scene</button>
       </li>`;
     $('#scene-files-2').onchange = (e) => { addScenesFromFiles([...e.target.files]); e.target.value = ''; };
@@ -161,6 +162,8 @@ function wireCards(list) {
   list.querySelector('[data-act="generate"]').onclick = () => openGenerator();
   const sub = list.querySelector('[data-act="subsector"]');
   if (sub) sub.onclick = () => openSubsector();
+  const deck = list.querySelector('[data-act="deckplan"]');
+  if (deck) deck.onclick = () => openDeckPlan();
   list.querySelector('[data-act="blank"]').onclick = () => call(socket, 'scene:create', { name: `Scene ${scenes.list.length + 1}` }).catch(err);
 }
 

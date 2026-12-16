@@ -1602,6 +1602,38 @@ test('a GM can post a note only they see (Traveller encounters)', async () => {
   } finally { gm.close(); pl.close(); }
 });
 
+test('logic flows: GM only, deploy, a roll and a chat command set them off, players never see them', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'logicflows', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'logicflows', name: 'Portia' });
+    let plGotLogic = false;
+    pl.on('logic', () => { plGotLogic = true; });
+    const flows = [{ id: 'f1', name: 'Test', nodes: [
+      { id: 'r', type: 't.roll', cfg: { label: 'luck' }, wires: [['big']] },
+      { id: 'big', type: 'c.roll', cfg: { rules: [{ op: 'ge', a: 1 }], otherwise: false }, wires: [['say']] },
+      { id: 'say', type: 'a.chat', cfg: { text: '{who} rolled {total}', to: 'all' }, wires: [[]] },
+      { id: 'c', type: 't.command', cfg: { command: 'pull lever' }, wires: [['set']] },
+      { id: 'set', type: 'a.var', cfg: { name: 'lever', op: 'add', value: '1' }, wires: [[]] },
+    ] }];
+    assert.match((await emit(pl, 'logic:deploy', { flows })).error, /GM only/);
+    assert.equal((await emit(gm, 'logic:deploy', { flows: [{ nodes: [{ type: 'function', cfg: { code: 'x' } }] }] })).error.includes('isn’t a kind of node'), true);
+    const d = await emit(gm, 'logic:deploy', { flows });
+    assert.equal(d.nodes, 5);
+    const said = new Promise((r) => pl.on('chat', (m) => m.from === 'Narrator' && r(m)));
+    await emit(pl, 'roll:digital', { expr: '1d6', label: 'Luck' });
+    const m = await said;
+    assert.match(m.text, /^Portia rolled [1-6]$/);
+    assert.equal((await emit(pl, 'chat:command', { text: '/pull lever' })).fired, 1);
+    assert.equal((await emit(pl, 'chat:command', { text: '/dance' })).fired, 0);
+    const got = await emit(gm, 'logic:get', {});
+    assert.equal(got.state.vars.campaign.lever, 1);
+    assert.ok(got.log.some((e) => /Deployed/.test(e.text)));
+    assert.match((await emit(pl, 'logic:get', {})).error, /GM only/);
+    assert.equal(plGotLogic, false);
+  } finally { gm.close(); pl.close(); }
+});
+
 test('investigation boards: shared and GM boards, hidden evidence, string nobody checks', async () => {
   const gm = client(), pl = client();
   try {

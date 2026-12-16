@@ -15,6 +15,7 @@ import { APP, SERVER } from './net.js';
 import { initSounds } from './sounds.js';
 import { initAudio } from './audio.js';
 import { initCues } from './cues.js';
+import { initLogic, chatCommand } from './logic.js';
 import { initTableDisplay, startDisplay } from './tabledisplay.js';
 import { initDevices } from './devicesui.js';
 import { initConnect } from './connect.js';
@@ -255,8 +256,12 @@ async function sendChat() {
     const target = store.users.find((u) => u.name.toLowerCase() === m[1].toLowerCase())?.name || m[1];
     call(socket, 'chat:send', { text: m[2], to: [target] }).catch((e) => toast(e.message, true));
   } else if (text.startsWith('/')) {
-    toast('Commands: /r 2d6+1 [label] · /gr (roll to GM) · /w Name message', true);
-    chatInput.value = text;
+    // not one of Lantern's own: the GM's logic flows may be listening for it (/pull lever)
+    const heard = await chatCommand(text).catch(() => false);
+    if (!heard) {
+      toast('Commands: /r 2d6+1 [label] · /gr (roll to GM) · /w Name message', true);
+      chatInput.value = text;
+    }
   } else {
     call(socket, 'chat:send', { text }).catch((e) => toast(e.message, true));
   }
@@ -509,6 +514,7 @@ initRolls(socket);
 initSounds(socket);
 initAudio(socket);
 initCues(socket);
+initLogic(socket);
 initTableDisplay(socket);
 initDevices(socket);
 initConnect(socket);

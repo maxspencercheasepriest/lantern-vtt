@@ -67,6 +67,7 @@
       "lights.js",
       "devices.js",
       "connect.js",
+      "logic.js",
       "examples/**",
       "shared/**",
       "public/**",

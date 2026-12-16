@@ -353,6 +353,20 @@ A **cue** is one key combo that changes several things at once: play a particula
 - **Lights** have a colour, brightness, fade time and an effect: steady, candle flicker, slow pulse, storm (random lightning), alarm, or colour loop. **Flash** is a single burst (lightning, a gunshot). Tick *glow on screens too* and every player's map gets the same colour and effect.
 - **Philips Hue:** in the **Hue lights** tab, **Look for bridges** (or type the bridge's address from the Hue app: Settings ▸ Hue Bridges ▸ ⓘ), press the round button on the bridge, then **Pair** within 30 seconds. Tick which lights Lantern may change. No Hue account is needed: Lantern talks to the bridge on your network, so the computer running Lantern (your desktop app when hosting, or the server) must be on the same network as the bridge. Pairing is kept for every game on that computer; cues are saved with each game.
 
+### Logic: things that happen by themselves
+
+**Library ▸ Logic ▸ Open the logic editor** (GM only) lets you wire up "when this happens, do that" with boxes and lines, a bit like Node-RED. No code: you drag nodes in from the left and join their dots.
+
+- **Triggers** start a flow: dice rolled (any roll, or one with a label), a door opened, closed or tried while locked, a timer, the session beginning (the first person in after 3 hours), the scene changing, a chat command (a player types `/break seal`), or a button only you see.
+- **Checks** send the message down one path or another: a roll's total, crit or fumble; a variable; a random chance; whether something has happened before (this session or ever); who did it.
+- **Actions**: play music or a sound, Hue lights and screen glow, post to chat (to everyone, the GM, or a whisper to whoever set it off), show a handout, move everyone to a scene, unlock, lock, open, close or reveal a door, set a variable (for the campaign, for each player, or just for this run), mark an event, run one of your cues.
+- **Flow**: wait a few seconds or minutes, pick a random path, **Ask the GM** (a Go / Skip card pops up for you), a gate you can open and shut, and **Debug** notes.
+- Changes are a draft until you press **Deploy**, so nothing fires half-built mid-session. Each tab is a flow you can turn off on its own, or set to *Ask me first*. The switch on the Logic tab: **On**, **Paused** (triggers wait until you switch back) or **Off**. **Stop everything** cancels every wait and silences the audio.
+- The **Debug** panel at the bottom shows what ran and why; nodes show a count and their last result. **Variables and events** lets you see and change what's saved. **Export / Import** copies a flow as text.
+- **Templates**: *Cursed door*, *Session opener* and *Haunted room* to start from. Pick a door or a track where a node says *needs:*.
+
+Limits keep a broken flow from running away: 500 steps per trigger, 20 actions a second, 50 waits at once. Players never see your flows.
+
 ## Rulesets
 
 The GM chooses the game when they first open a campaign. The desktop launcher can set it in advance. Change it at any time in the **Scene** tab. It decides:

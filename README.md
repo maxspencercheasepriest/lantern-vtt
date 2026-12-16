@@ -572,6 +572,17 @@ action:
 
 **An ESP32 or Cardputer:** read `/state` every couple of seconds with `HTTPClient` and ArduinoJson, or keep `/events` open and handle each `data:` line; send commands with an HTTP POST. Use the computer's address on your network (the window shows it), not `localhost`.
 
+### Lantern Connect (Home Assistant and web addresses)
+
+**Scene tab ▸ 🔗 Connect…** links your game to things outside it, with no code:
+
+- **Connections:** your Home Assistant (its address and a long-lived access token from your HA profile page), or any web address that takes JSON (Node-RED, a Discord webhook). Keys are kept on the server, locked, and never shown again.
+- **Sending:** a request goes out when something happens at the table (a public roll, maybe only a critical; a scene change; combat starting), from a cue, or with **Send test**. The JSON body has blanks like `{{roll.total}}` and `{{scene.name}}`. Ready-made ones: every roll as a `lantern_roll` event in Home Assistant, HA scenes following the map, crits flashing a light, combat turning a light red, rolls posted to Discord. For Home Assistant, **Pick a service…** and **Pick a light or scene…** list your house's own.
+- **Listening:** incoming webhooks are secret addresses that Home Assistant (a RESTful Command), a doorbell button or Node-RED can call with JSON to post to chat, run a cue, show a handout or move the players to a scene.
+- **Log:** the last 200 sends and arrivals, with the answers.
+
+Only what every player can see is sent. Home Assistant's lock and alarm services are hidden unless you allow them. Lantern makes the requests from the computer hosting the game, so that computer has to reach your Home Assistant; on a shared server (Lantern Plus), addresses on the server's own network are refused for everyone but its admins, so your HA needs an address on the internet (Home Assistant Link, or a tunnel of your own).
+
 ### Handouts
 
 **Library → Handouts** (GM only) keeps the pictures you'll show your players: letters, photographs, newspaper cuttings, telegrams.

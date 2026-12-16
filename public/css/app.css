@@ -1401,3 +1401,34 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .lifepath .lp-opt { display: grid; gap: 2px; text-align: left; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg-2); color: var(--text); cursor: pointer; font: inherit; }
 .lifepath .lp-opt:hover { border-color: var(--amber); }
 .lifepath .f { display: grid; gap: 4px; }
+
+/* Lantern Connect (connect.js) */
+.cx-win { display: grid; gap: 8px; align-content: start; }
+.cx-win h4 { margin: 10px 0 2px; }
+.cx-win label { display: grid; gap: 3px; }
+.cx-win label.small { display: block; }
+.cx-tabs { display: flex; gap: 6px; flex-wrap: wrap; position: sticky; top: 0; background: var(--panel, #17171b); padding-bottom: 6px; z-index: 1; }
+.cx-bad { background: #c0392b; color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; }
+.cx-warn, .cx-warnt { color: #e8a33d; }
+.cx-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cx-list > li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.cx-list > li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.cx-list .row { flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.cx-win code { background: #0c0c0e; border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; }
+.cx-url { word-break: break-all; }
+.cx-path { flex: 1; min-width: 200px; }
+.cx-val { width: 110px; }
+.cx-body-in { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.cx-blanks { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cx-blanks .chip { font: 11px ui-monospace, Menlo, monospace; padding: 1px 6px; border-radius: 9px; border: 1px solid var(--line); background: #0c0c0e; color: inherit; cursor: pointer; }
+.cx-subs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.cx-subs li { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cx-ha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cx-ha select { max-width: 260px; }
+.cx-test { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
+.cx-test.good { border-color: #2e7d4f; } .cx-test.bad { border-color: #c0392b; }
+.cx-test pre, .cx-help pre { max-height: 180px; overflow: auto; background: #0c0c0e; padding: 6px; border-radius: 6px; margin: 0; white-space: pre-wrap; word-break: break-all; }
+.cx-log { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cx-log th, .cx-log td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.cx-log tr.bad td { color: #ff8a7a; }
+.cx-ans { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -66,6 +66,7 @@
       "freemusic.js",
       "lights.js",
       "devices.js",
+      "connect.js",
       "examples/**",
       "shared/**",
       "public/**",

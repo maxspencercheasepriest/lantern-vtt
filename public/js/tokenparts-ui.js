@@ -29,7 +29,17 @@ export async function drawParts(cv, slots) {
   const k = cv.width / LAYOUT.size;
   for (const x of placeSlots(slots, (p) => ({ w: p.w, h: p.h }))) {
     const im = loaded.get(x.part.id);
-    if (im) g.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k);
+    if (!im) continue;
+    if (!x.clip) { g.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k); continue; }
+    // only the middle of the picture, faded at its sides, so it blends into the same jacket underneath
+    const t = document.createElement('canvas'); t.width = cv.width; t.height = cv.height;
+    const tg = t.getContext('2d');
+    tg.drawImage(im, x.x * k, x.y * k, x.w * k, x.h * k);
+    const a = (x.x + x.w * x.clip[0]) * k, b = (x.x + x.w * x.clip[1]) * k, f = (b - a) * 0.12;
+    const m = tg.createLinearGradient(a, 0, b, 0);
+    m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(f / (b - a), 'rgba(0,0,0,1)'); m.addColorStop(1 - f / (b - a), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+    tg.globalCompositeOperation = 'destination-in'; tg.fillStyle = m; tg.fillRect(a, 0, b - a, cv.height);
+    g.drawImage(t, 0, 0);
   }
 }
 

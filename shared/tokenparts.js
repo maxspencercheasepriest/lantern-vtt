@@ -80,7 +80,7 @@ export function randomNpc(manifest, typeKey, rnd = Math.random) {
 export const slotIds = (slots) => Object.fromEntries(Object.entries(slots).map(([k, p]) => [k, p ? p.id : null]));
 
 // token layout, in a 512 px square: body width and head width at u = 1
-export const LAYOUT = { size: 512, body: 300, head: 120, headY: -10, armY: 0.28, pairY: 0.25 };
+export const LAYOUT = { size: 512, body: 270, head: 120, headY: -10, armY: 0.2, pairY: 0.25, armScale: 1.25, front: [0.24, 0.76] };
 /** Where each slot goes, given the images' sizes: returns [{ slot, part, x, y, w, h }] in draw order. */
 export function placeSlots(slots, sizeOf) {
   const L = LAYOUT, S = L.size, out = [];
@@ -92,16 +92,18 @@ export function placeSlots(slots, sizeOf) {
   const add = (slot, part, x, y, w) => { if (part) { const s = sizeOf(part); out.push({ slot, part, x, y, w, h: (s.h / s.w) * w }); } };
   if (slots.base) add('base', slots.base, 0, 0, S);
   if (J) add('jacket', J, jx, jy, jw);
-  if (slots.both) { const w = L.body * slots.both.u; add('both', slots.both, S / 2 - w / 2, jy + jh * L.pairY, w); }
+  if (slots.both) { const w = L.body * slots.both.u * L.armScale; add('both', slots.both, S / 2 - w / 2, jy + jh * L.pairY, w); }
   else {
     for (const side of ['left', 'right']) {
       const p = slots[side];
       if (!p) continue;
-      const w = L.body * p.u;
-      const x = side === 'left' ? jx + jw * 0.02 : jx + jw * 0.98 - w;
+      const w = L.body * p.u * L.armScale;
+      const x = side === 'left' ? jx + jw * 0.04 : jx + jw * 0.96 - w;
       add(side, p, x, jy + jh * L.armY, w);
     }
   }
+  // the front of the jacket goes over the arms (shoulders under them), so the arms hang between the two layers
+  if (J && !slots.both) { add('front', J, jx, jy, jw); out[out.length - 1].clip = L.front; }
   const H = slots.head;
   const hw = H ? L.head * H.u : 0;
   const cx = S / 2, cy = S / 2 + L.headY;

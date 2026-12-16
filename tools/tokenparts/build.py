@@ -11,6 +11,8 @@ SHEETS = {
   'cyber2': {'name': 'Cyberpunk character parts', 'look': 'future', 'file': 'Cyberpunk Top-Down Character Asset Sheet-2.png'},
   'scifi3': {'name': 'Sci-fi part sheet', 'look': 'future', 'file': 'Sci-Fi RPG Token Partsheet-3.png'},
 }
+# front-view parts (a face, visor or mask showing): left out of the maker, which is strictly top-down
+FRONT = ['cyber1-hat-01', 'cyber1-hat-02', 'cyber1-hat-03', 'cyber1-hat-04', 'cyber1-hat-05', 'cyber1-hat-11', 'cyber1-hat-13', 'cyber1-hat-15', 'cyber2-hat-01', 'cyber2-hat-02', 'cyber2-hat-03', 'cyber2-hat-04', 'cyber2-hat-05', 'cyber2-hat-06', 'cyber2-hat-07', 'cyber2-hat-08', 'cyber2-hat-09', 'cyber2-hat-10', 'cyber2-hat-11', 'cyber2-hat-12', 'cyber2-hat-13', 'cyber2-hat-14', 'cyber2-hat-15', 'cyber2-hat-16', 'cyber2-hat-17', 'cyber2-hat-18', 'cyber2-hat-19', 'scifi3-hat-01', 'scifi3-hat-02', 'scifi3-hat-03', 'scifi3-hat-04', 'scifi3-hat-05', 'scifi3-hat-06', 'scifi3-hat-08', 'scifi3-hat-09', 'scifi3-hat-13', 'scifi3-hat-14', 'scifi3-hat-16']
 DROP = {'cyber2-arm-24', 'gritty-arm-35'}
 # single arms the cutter took for pairs (one arm with a long gun)
 AS_ARM = {'scifi3-arms-01': ('left', 'Rifle'), 'scifi3-arms-02': ('left', 'Assault rifle')}
@@ -110,6 +112,7 @@ def main(cut, out):
         e = dict(id=newid, sheet=sheet, kind=kind, name=name, w=im.width, h=im.height, u=u, color=hexc,
                  tags=sorted(set(tags)), box=p['box'])
         if kind == 'arm': e['side'] = side
+        if newid in FRONT: e['view'] = 'front'
         if kind == 'jacket': e['hole'] = hole(im)
         os.makedirs(f'{out}/{sheet}', exist_ok=True)
         im.save(f'{out}/{sheet}/{newid}.webp', 'WEBP', quality=88, method=6)

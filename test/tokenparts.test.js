@@ -12,7 +12,10 @@ const seeded = (n) => () => { n = (n * 1664525 + 1013904223) >>> 0; return n / 4
 
 test('every part in the manifest has its file, its sheet and a clear size', () => {
   const parts = partsOf(manifest);
-  assert.equal(parts.length, manifest.parts.length);
+  const front = manifest.parts.filter((p) => p.view === 'front');
+  assert.ok(front.length > 20 && front.every((p) => p.kind === 'hat'));
+  assert.equal(parts.length, manifest.parts.length - front.length);
+  assert.ok(!parts.some((p) => p.view === 'front'), 'front-view parts are never offered');
   const ids = new Set();
   for (const p of parts) {
     assert.ok(!ids.has(p.id), `${p.id} twice`); ids.add(p.id);
@@ -24,7 +27,7 @@ test('every part in the manifest has its file, its sheet and a clear size', () =
     if (p.kind === 'arm') assert.ok(['left', 'right'].includes(p.side), `${p.id}: side`);
     if (p.kind === 'jacket') assert.ok(p.hole[0] > 0.2 && p.hole[0] < 0.8 && p.hole[1] > 0.1 && p.hole[1] < 0.7, `${p.id}: neck hole ${p.hole}`);
   }
-  for (const s of Object.keys(manifest.sheets)) for (const k of ['base', 'jacket', 'head', 'hat', 'arm']) assert.ok(parts.some((p) => p.sheet === s && p.kind === k), `${s} has no ${k}`);
+  for (const s of Object.keys(manifest.sheets)) for (const k of ['base', 'jacket', 'head', 'arm']) assert.ok(parts.some((p) => p.sheet === s && p.kind === k), `${s} has no ${k}`);
 });
 
 test('every NPC type makes a whole token, over and over', () => {
@@ -61,6 +64,8 @@ test('placing a token keeps it inside the square', () => {
       if (x.slot === 'base') continue;
       assert.ok(x.x > -40 && x.y > -40 && x.x + x.w < LAYOUT.size + 40 && x.y + x.h < LAYOUT.size + 40, `${key}: ${x.slot} spills out (${x.x | 0},${x.y | 0},${x.w | 0}x${x.h | 0})`);
     }
-    assert.ok(placed.findIndex((x) => x.slot === 'jacket') < placed.findIndex((x) => x.slot === 'head'));
+    const at = (n) => placed.findIndex((x) => x.slot === n);
+    assert.ok(at('jacket') < at('head'));
+    for (const a of ['left', 'right', 'both']) if (at(a) >= 0) assert.ok(at(a) > at('jacket') && at(a) < at('head'), `${key}: ${a} goes over the jacket`);
   }
 });

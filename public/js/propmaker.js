@@ -1,6 +1,6 @@
 import {esc, openWindow, toast} from './util.js';
 import {compileProp, templates, themes, safeImage} from './propmaker-compile.js';
-const types=['heading','text','reveal','counter','roll','chat','image','keypad'];
+const types=['heading','text','reveal','counter','roll','chat','image','keypad','signal'];
 export function openPropMaker(save){
   const w=openWindow('prop-maker',{title:'Prop maker',width:Math.min(1100,innerWidth-30),height:Math.min(800,innerHeight-40)});
   if(w.existed)return;
@@ -26,14 +26,14 @@ export function openPropMaker(save){
     controls.querySelector('[data-export]').onclick=()=>download(compileProp(draft),filename()+'.html','text/html');
     controls.querySelector('[data-project]').onclick=()=>download(JSON.stringify(draft,null,2),filename()+'.json','application/json');
     controls.querySelector('[data-import]').onchange=async e=>{try{const f=e.target.files[0];if(!f||f.size>12000000)throw Error('Project too large or missing');const d=JSON.parse(await f.text());if(!d||typeof d.title!=='string'||!Object.hasOwn(themes,d.theme)||!Array.isArray(d.blocks)||d.blocks.length>100||!d.blocks.every(b=>b&&types.includes(b.type)&&typeof b.label==='string'&&typeof b.value==='string'&&(b.type!=='image'||!b.value||safeImage(b.value))))throw Error('Invalid project');if(draft.blocks.length&&!confirm('Replace the current design?'))return;draft=d;render()}catch(e){toast(e.message,true)}};
-    blocks.innerHTML=draft.blocks.map((b,i)=>'<section data-index="'+i+'" style="border:1px solid #888;padding:10px;margin:8px 0"><b>'+esc(b.type)+'</b> <button class="b" data-move="-1">↑</button> <button class="b" data-move="1">↓</button> <button class="b" data-remove>Remove</button><p><textarea data-field="label" rows="2" style="width:100%" aria-label="Label or text">'+esc(b.label)+'</textarea></p>'+(['heading','text','image'].includes(b.type)?'':'<label>'+({reveal:'Revealed text',counter:'Initial number',roll:'Dice expression',chat:'Chat message',keypad:'Access code'}[b.type])+'<textarea data-field="value" rows="2" style="width:100%">'+esc(b.value)+'</textarea></label>')+'</section>').join('');
+    blocks.innerHTML=draft.blocks.map((b,i)=>'<section data-index="'+i+'" style="border:1px solid #888;padding:10px;margin:8px 0"><b>'+esc(b.type)+'</b> <button class="b" data-move="-1">↑</button> <button class="b" data-move="1">↓</button> <button class="b" data-remove>Remove</button><p><textarea data-field="label" rows="2" style="width:100%" aria-label="Label or text">'+esc(b.label)+'</textarea></p>'+(['heading','text','image'].includes(b.type)?'':'<label>'+({reveal:'Revealed text',counter:'Initial number',roll:'Dice expression',chat:'Chat message',keypad:'Access code',signal:'Signal name (for the logic editor’s Prop signal)'}[b.type])+'<textarea data-field="value" rows="2" style="width:100%">'+esc(b.value)+'</textarea></label>')+'</section>').join('');
     for(const el of blocks.querySelectorAll('[data-index]')){
       const i=Number(el.dataset.index);
       const block=draft.blocks[i];
       if(block.type==='image'){
         const file=document.createElement('input');file.type='file';file.accept='image/png,image/jpeg,image/webp,image/gif';file.onchange=()=>{const f=file.files[0];if(!f)return;if(f.size>2000000)return toast('Image must be under 2 MB',true);const r=new FileReader();r.onload=()=>{if(!safeImage(r.result))return toast('Unsupported image',true);block.value=r.result;preview()};r.readAsDataURL(f)};el.append(file);
       }
-      if(block.type==='keypad')for(const [key,label] of [['success','Success message'],['device','Optional map device ID to unlock']]){
+      if(block.type==='keypad')for(const [key,label] of [['success','Success message'],['device','Optional map device ID to unlock'],['signal','Or let the logic editor check the code: signal name (the code above is then left out of the page)']]){
         const l=document.createElement('label');l.style.display='block';l.textContent=label+' ';const input=document.createElement('input');input.value=block[key]||'';input.oninput=()=>{block[key]=input.value;preview()};l.append(input);el.append(l);
       }
       el.draggable=true;el.ondragstart=e=>{if(e.target!==el)return;e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move'};el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();const raw=e.dataTransfer.getData('text/plain');if(!/^\d+$/.test(raw))return;const from=Number(raw);if(from>=draft.blocks.length||from===i)return;draft.blocks.splice(i,0,draft.blocks.splice(from,1)[0]);render()};

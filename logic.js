@@ -10,22 +10,42 @@
 //   const logic = createLogic({ act, toGMs, save, random, now, log })
 //   logic.fire(room, 'roll', msg)      a trigger kind happened (roll, door, scene, command, session…)
 //   logic.tick(room)                   once a second: delays, GM time-outs, timers
+//   logic.answered(room, id, who, roll) a roll request a flow made was answered
+//
+// Subflows: a copy of a subflow (a `sub` node) runs the subflow tab's nodes as if they were its own. Its runs carry
+// a flow path, "tab~copy" (and "tab~copy~copy" inside another subflow), so a wait inside one still knows where to
+// come back to after a restart.
 
 import {
   NODES, LIMITS, MODES, cleanLogic, cleanFlows, cleanMsg, whoMatches, switchOut, pickWeighted, fillText, applyVar, missingOf, cleanName,
+  cleanWant, wantMatches, passwordMatches,
 } from './shared/logic.js';
+import { findField, hasItem } from './shared/logic-sheets.js';
 
 const SESSION_GAP = 3 * 3600e3; // the first person after 3 quiet hours starts a new session
 const LOG_SIZE = 200;
 class Stop extends Error {}
 
-export function createLogic({ act, toGMs = () => {}, save = () => {}, random = Math.random, now = Date.now, log = () => {} } = {}) {
+export function createLogic({ act, toGMs = () => {}, save = () => {}, random = Math.random, now = Date.now, log = () => {}, findSheet = () => null } = {}) {
   let depthNow = -1; // the depth of the run going on right now (runs are synchronous), -1 = none
 
   const L = (room) => (room.logic ||= cleanLogic({}));
   const rt = (room) => (room.logicRt ||= { status: {}, log: [], queue: [], timers: {}, rate: { sec: 0, n: 0 }, sendTimer: null, stateTimer: null });
-  const flowById = (room, id) => L(room).flows.find((f) => f.id === id);
   const nodeIn = (flow, id) => flow?.nodes.find((n) => n.id === id);
+  /** A subflow copy's own view of its subflow: the subflow's nodes, and the way back out to the copy. */
+  const copyOf = (flows, parent, node) => {
+    const sub = flows.find((f) => f.sub && f.id === node?.cfg?.sub);
+    return sub && { ...sub, id: `${parent.id}~${node.id}`, name: `${parent.name} › ${sub.name}`, parent, copy: node, top: parent.top || parent };
+  };
+  /** A flow by its path: a tab's id, or "tab~copy~…" for a subflow copy (≤ LIMITS.nesting deep). */
+  function resolveFlow(flows, path) {
+    const [first, ...rest] = String(path || '').split('~');
+    let fl = flows.find((f) => f.id === first && !f.sub);
+    for (const nid of rest) { if (!fl) return null; fl = copyOf(flows, fl, nodeIn(fl, nid)); }
+    return fl || null;
+  }
+  const flowById = (room, id) => resolveFlow(L(room).flows, id);
+  const topOf = (flow) => flow?.top || flow;
 
   // ---------- telling the GM ----------
   function debug(room, flow, node, text, { bad = false, msg } = {}) {
@@ -56,10 +76,16 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
     const l = L(room);
     return {
       mode: l.mode, flows: l.flows, draft: l.draft, vars: l.vars, events: l.events, deployedAt: l.deployedAt,
-      asks: asksFor(room), queued: rt(room).queue.length, session: l.session,
-      buttons: l.flows.filter((f) => f.on).flatMap((f) => f.nodes.filter((n) => n.type === 't.button').map((n) => ({ flow: f.id, node: n.id, label: n.cfg.label || 'Go', flowName: f.name }))),
+      asks: asksFor(room), waiting: waitsFor(room), queued: rt(room).queue.length, session: l.session,
+      buttons: l.flows.filter((f) => f.on && !f.sub).flatMap((f) => f.nodes.filter((n) => n.type === 't.button').map((n) => ({ flow: f.id, node: n.id, label: n.cfg.label || 'Go', flowName: f.name }))),
     };
   }
+  const WAIT_WORDS = { delay: 'Delay', gm: 'Asking the GM', roll: 'Waiting for a roll', for: 'Waiting for something' };
+  const waitsFor = (room) => L(room).waits.map((w) => {
+    const fl = flowById(room, w.flow);
+    const n = nodeIn(fl, w.node);
+    return { id: w.id, kind: w.kind, what: WAIT_WORDS[w.kind], flowName: fl?.name || '', nodeName: n ? n.name || NODES[n.type].label : '', who: w.msg?.who || '', need: w.need || [], until: w.until };
+  });
   const asksFor = (room) => L(room).waits.filter((w) => w.kind === 'gm').map((w) => ({ id: w.id, question: w.question, flowName: flowById(room, w.flow)?.name || '', who: w.msg?.who || '', until: w.until }));
   function sendState(room) {
     const r = rt(room);
@@ -113,6 +139,54 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
         const yes = !!e && (c.when !== 'session' || e.last >= L(room).session.started);
         return [[yes ? 0 : 1, msg]];
       }
+      case 'c.attr': {
+        const sheet = findSheet(room, msg, c);
+        const at = sheet ? findField(sheet.data, c.field) : null;
+        if (!at) debug(room, flow, node, sheet ? `“${c.field}” isn’t on ${sheet.data?.name || 'that sheet'}` : 'No character sheet to look at', { bad: true });
+        const i = switchOut(node, { value: at?.value });
+        return i < 0 ? [] : [[i, at ? { ...msg, value: at.value } : msg]];
+      }
+      case 'c.item': {
+        const sheet = findSheet(room, msg, c);
+        if (!sheet) debug(room, flow, node, 'No character sheet to look at', { bad: true });
+        return [[sheet && hasItem(sheet.data, c.item) ? 0 : 1, msg]];
+      }
+      case 'c.password': return [[passwordMatches(c.password, msg.code ?? msg.text, c.match) ? 0 : 1, msg]];
+      case 'f.wait': {
+        const want = cleanWant({ on: c.on, label: fillText(c.label, msg, lookup(room, msg)), zone: c.zone, door: c.door, who: c.same ? msg.who : '' });
+        wait(room, flow, node, { kind: 'for', want, until: c.timeout > 0 ? now() + c.timeout * 1000 : 0, msg, depth });
+        return [];
+      }
+      case 'l.out': {
+        const name = c.name.toLowerCase();
+        if (depth + 1 > LIMITS.depth) throw new Stop(`Links sent this on more than ${LIMITS.depth} times: stopped`);
+        let n = 0;
+        for (const fl of L(room).flows) {
+          if (!fl.on || fl.sub) continue;
+          for (const ln of fl.nodes) if (ln.type === 'l.in' && ln.cfg.name.toLowerCase() === name) { n++; status(room, ln, { n: (rt(room).status[ln.id]?.n || 0) + 1, t: now() }); sendOn(room, fl, ln, 0, cleanMsg(msg), depth + 1); }
+        }
+        if (!n) debug(room, flow, node, `No Link in called “${c.name}” on a tab that’s on`, { bad: true });
+        return [];
+      }
+      case 'sub': {
+        const copy = copyOf(L(room).flows, flow, node);
+        if (!copy) { debug(room, flow, node, 'That subflow has gone', { bad: true }); return []; }
+        if (copy.id.split('~').length > LIMITS.nesting + 1) throw new Stop(`Subflows inside subflows more than ${LIMITS.nesting} deep: stopped`);
+        const vars = { ...(msg.vars || {}) };
+        for (const p of copy.params || []) vars[p] = fillText(c.values?.[p] ?? '', msg, lookup(room, msg));
+        const inner = { ...msg, vars };
+        const starts = copy.nodes.filter((x) => x.type === 's.in');
+        if (!starts.length) debug(room, flow, node, 'That subflow has no Subflow input', { bad: true });
+        for (const s0 of starts) sendOn(room, copy, s0, 0, inner, depth);
+        return [];
+      }
+      case 's.out': {
+        if (!flow.copy) return [];
+        // back out to the copy's own ways out, with the run variables it had before it went in
+        const outer = { ...msg, vars: msg.vars };
+        sendOn(room, flow.parent, flow.copy, c.port - 1, outer, depth);
+        return [];
+      }
       case 'a.var': {
         const value = applyVar(getVar(room, c.scope, c.name, msg), c.op, fillText(c.value, msg, lookup(room, msg)));
         if (!setVar(room, c.scope, c.name, value, msg)) debug(room, flow, node, c.scope === 'char' ? 'Nobody set this off, so there’s no one to keep it for' : `That’s ${LIMITS.vars} variables already`, { bad: true });
@@ -139,10 +213,11 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
         return [];
       case 'f.gate': {
         const g = L(room).gates;
-        const last = g[node.id] || 0;
+        const key = flow.copy ? `${flow.id}~${node.id}` : node.id;
+        const last = g[key] || 0;
         const shut = c.mode === 'once' ? last > 0 : c.mode === 'session' ? last >= L(room).session.started && last > 0 : now() - last < c.seconds * 1000;
         if (shut) { status(room, node, { note: 'closed', bad: false }); return []; }
-        g[node.id] = now(); save(room);
+        g[key] = now(); save(room);
         status(room, node, { note: '', bad: false });
         return [[0, msg]];
       }
@@ -155,8 +230,25 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
             if (miss) { status(room, node, { note: String(miss).slice(0, 80), bad: true }); debug(room, flow, node, miss, { bad: true }); }
             else status(room, node, { note: '', bad: false });
           };
-          if (res && typeof res.then === 'function') res.then(report, (e) => report(e.message || 'It went wrong'));
-          else report(res);
+          if (res && typeof res.then === 'function') { res.then(report, (e) => report(e.message || 'It went wrong')); return [[0, msg]]; }
+          if (res && res.later && typeof res.later.then === 'function') {
+            // an action that has to wait for something (secure dice): the message goes on once it's done
+            res.later.then((r = {}) => {
+              report(r?.miss);
+              if (r?.miss && r.stop) { caught(room, flow, node, r.miss, msg, depth); return; }
+              sendOn(room, flow, node, r?.port || 0, r?.set ? { ...msg, ...r.set } : msg, depth);
+            }, (e) => { report(e.message || 'It went wrong'); caught(room, flow, node, e.message || 'It went wrong', msg, depth); });
+            return [];
+          }
+          if (res && typeof res === 'object') {
+            report(res.miss);
+            if (res.miss && res.stop) { caught(room, flow, node, res.miss, msg, depth); return res.port !== undefined ? [[res.port, msg]] : []; }
+            const next = res.set ? { ...msg, ...res.set } : msg;
+            if (res.wait) { wait(room, flow, node, { ...res.wait, msg: next, depth }); return []; }
+            return [[res.port || 0, next]];
+          }
+          report(res);
+          if (res) caught(room, flow, node, res, msg, depth);
           return [[0, msg]];
         }
         return [];
@@ -186,6 +278,7 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
         try { outs = exec(room, flow, node, msg, depth); } catch (e) {
           if (e instanceof Stop) throw Object.assign(e, { node });
           debug(room, flow, node, e.message || 'It went wrong', { bad: true }); status(room, node, { note: 'failed', bad: true });
+          caught(room, flow, node, e.message || 'It went wrong', msg, depth);
           continue;
         }
         for (const [port, m] of outs) {
@@ -198,12 +291,21 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
       debug(room, flow, e.node, e.message, { bad: true });
     } finally { depthNow = was; }
   }
+  /** Something went wrong on a node: the Catch nodes on its tab (or its subflow) get the message, with what went wrong. */
+  function caught(room, flow, node, text, msg, depth) {
+    if (msg?.error) return; // a catch that goes wrong itself isn't caught again
+    const catches = (flow?.nodes || []).filter((n) => n.type === 'f.catch');
+    if (!catches.length) return;
+    const m = { ...cleanMsg(msg), error: { text: String(text).slice(0, 200), node: node ? node.name || NODES[node.type]?.label : '' }, text: String(text).slice(0, 200) };
+    for (const cn of catches) { status(room, cn, { n: (rt(room).status[cn.id]?.n || 0) + 1, t: now() }); sendOn(room, flow, cn, 0, m, depth); }
+  }
   const sendOn = (room, flow, node, port, msg, depth) => run(room, flow, (node.wires[port] || []).map((id) => ({ id, msg })), depth);
 
   function wait(room, flow, node, w) {
     const l = L(room);
     if (l.waits.length >= LIMITS.waits) { debug(room, flow, node, `${LIMITS.waits} runs are waiting already: this one was dropped`, { bad: true }); return; }
-    l.waits.push({ id: Math.random().toString(36).slice(2, 12), flow: flow.id, node: node.id, kind: w.kind, at: now(), until: w.until || 0, question: w.question || '', msg: cleanMsg(w.msg), depth: w.depth || 0, port: w.port || 0 });
+    l.waits.push({ id: Math.random().toString(36).slice(2, 12), flow: flow.id, node: node.id, kind: w.kind, at: now(), until: w.until || 0, question: w.question || '', msg: cleanMsg(w.msg), depth: w.depth || 0, port: w.port || 0,
+      ...(w.kind === 'roll' && { request: w.request, need: (w.need || []).slice(0, 30) }), ...(w.kind === 'for' && { want: cleanWant(w.want) }) });
     status(room, node, {});
     changed(room);
   }
@@ -218,7 +320,10 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
     status(room, node, {});
     if (NODES[node.type].kind === 'trigger' && port !== 0) { debug(room, flow, node, 'Skipped by the GM'); return; }
     if (w.kind === 'gm') debug(room, flow, node, port === 0 ? 'The GM said Go' : (w.until && now() >= w.until ? 'Nobody answered in time: skipped' : 'The GM said Skip'));
-    sendOn(room, flow, node, w.kind === 'delay' ? 0 : port, w.msg, w.depth);
+    if (w.kind === 'roll') debug(room, flow, node, `Nobody rolled in time${w.need?.length ? ` (${w.need.join(', ')})` : ''}`);
+    if (w.kind === 'for') debug(room, flow, node, 'Nothing happened in time');
+    const msg = w.kind === 'roll' ? { ...w.msg, missing: w.need || [] } : w.msg;
+    sendOn(room, flow, node, w.kind === 'delay' ? 0 : port, msg, w.depth);
   }
 
   // ---------- triggers ----------
@@ -241,6 +346,16 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
         if (!want || !(said === want || said.startsWith(`${want} `)) || !whoMatches(c.who, msg)) return false;
         return true;
       }
+      case 'zone': {
+        if (!c.zone || c.zone !== msg.zone?.id || (c.event !== 'either' && c.event !== msg.event)) return false;
+        if (c.tokens === 'players' && msg.token?.npc) return false;
+        if (c.tokens === 'npcs' && !msg.token?.npc) return false;
+        return !c.name || String(msg.token?.label || '').toLowerCase().includes(c.name.toLowerCase());
+      }
+      case 'down':
+        if (c.event !== 'either' && c.event !== msg.event) return false;
+        return c.tokens === 'any' || (c.tokens === 'npcs') === !!msg.npc;
+      case 'signal': return String(msg.signal || '').toLowerCase() === c.name.toLowerCase() && whoMatches(c.who, msg);
       case 'timer': case 'button': return msg.node === node.id;
       case 'connect': {
         const k = msg.connect || {};
@@ -262,12 +377,22 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
     const l = room.logic;
     if (!l?.flows?.length || l.mode === 'off') return 0;
     const d = depth ?? depthNow + 1;
+    let woke = 0;
+    if (l.mode === 'on') {
+      for (const w of l.waits.slice()) {
+        if (w.kind !== 'for' || !wantMatches(w.want, kind, data) || !l.waits.includes(w)) continue;
+        const m = cleanMsg({ ...w.msg, ...data, vars: w.msg?.vars, waitedFor: kind });
+        delete m.node;
+        resume(room, { ...w, msg: m }, 0);
+        woke++;
+      }
+    }
     const hits = [];
     for (const flow of l.flows) {
-      if (!flow.on) continue;
+      if (!flow.on || flow.sub) continue;
       for (const node of flow.nodes) if (NODES[node.type].fires === kind && matches(node, kind, data)) hits.push({ flow, node });
     }
-    if (!hits.length) return 0;
+    if (!hits.length) return woke;
     if (d > LIMITS.depth) { debug(room, hits[0].flow, hits[0].node, `Flows set each other off more than ${LIMITS.depth} deep: stopped`, { bad: true }); return 0; }
     if (l.mode === 'paused') {
       const q = rt(room).queue;
@@ -280,7 +405,36 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
       delete msg.node;
       start(room, h.flow, h.node, msg, d);
     }
-    return hits.length;
+    return hits.length + woke;
+  }
+
+  /** A roll request a flow made was answered: that person's roll carries on down the top way out. */
+  function answered(room, requestId, who, roll) {
+    const l = room.logic;
+    const w = l?.waits.find((x) => x.kind === 'roll' && x.request === requestId);
+    if (!w || l.mode === 'off') return false;
+    const flow = flowById(room, w.flow);
+    const node = nodeIn(flow, w.node);
+    w.need = (w.need || []).filter((n) => n.toLowerCase() !== String(who).toLowerCase());
+    if (!w.need.length) l.waits = l.waits.filter((x) => x !== w);
+    changed(room);
+    if (!node) return false;
+    status(room, node, {});
+    debug(room, flow, node, `${who} rolled ${roll?.total ?? '?'}`);
+    sendOn(room, flow, node, 0, cleanMsg({ ...w.msg, who, gm: false, roll }), w.depth);
+    return true;
+  }
+  /** The GM's Cancel on a waiting run: it's dropped, nothing more happens. */
+  function cancel(room, id) {
+    const l = L(room);
+    const w = l.waits.find((x) => x.id === id);
+    if (!w) throw new Error('That has gone already');
+    l.waits = l.waits.filter((x) => x !== w);
+    const flow = flowById(room, w.flow);
+    debug(room, flow, nodeIn(flow, w.node), 'Cancelled by the GM');
+    toGMs(room, 'logic:status', statusFor(room));
+    changed(room);
+    return w;
   }
 
   /** Once a second: waits that are due, timers, and the session clock. */
@@ -292,12 +446,12 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
     if (here) l.session.lastSeen = t;
     if (l.mode !== 'on') return;
     for (const w of l.waits.slice()) {
-      if (!w.until || w.until > t) continue;
-      resume(room, w, w.kind === 'gm' ? 1 : 0);
+      if (!w.until || w.until > t || !l.waits.includes(w)) continue;
+      resume(room, w, w.kind === 'delay' ? 0 : 1);
     }
     const r = rt(room);
     for (const flow of l.flows) {
-      if (!flow.on) continue;
+      if (!flow.on || flow.sub) continue;
       for (const node of flow.nodes) {
         if (node.type !== 't.timer') continue;
         const ms = node.cfg.minutes * 60e3;
@@ -337,15 +491,14 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
   function deploy(room, flows) {
     const l = L(room);
     const next = cleanFlows(flows);
-    const before = new Map(l.flows.flatMap((f) => f.nodes.map((n) => [`${f.id}/${n.id}`, JSON.stringify(n)])));
-    const after = new Map(next.flatMap((f) => f.nodes.map((n) => [`${f.id}/${n.id}`, JSON.stringify(n)])));
-    const dropped = l.waits.filter((w) => before.get(`${w.flow}/${w.node}`) !== after.get(`${w.flow}/${w.node}`));
+    const nodeJson = (flows, w) => { const n = nodeIn(resolveFlow(flows, w.flow), w.node); return n ? JSON.stringify(n) : null; };
+    const dropped = l.waits.filter((w) => { const a = nodeJson(next, w); return !a || a !== nodeJson(l.flows, w); });
     l.waits = l.waits.filter((w) => !dropped.includes(w));
     l.flows = next;
     l.draft = null;
     l.deployedAt = now();
     const ids = new Set(next.flatMap((f) => f.nodes.map((n) => n.id)));
-    for (const k of Object.keys(l.gates)) if (!ids.has(k)) delete l.gates[k];
+    for (const k of Object.keys(l.gates)) if (!ids.has(k.split('~').at(-1))) delete l.gates[k];
     const r = rt(room);
     r.timers = {};
     for (const k of Object.keys(r.status)) if (!ids.has(k)) delete r.status[k];
@@ -393,7 +546,7 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
   function runNow(room, flowId, nodeId, msg = {}) {
     const flow = flowById(room, flowId);
     const node = nodeIn(flow, nodeId);
-    if (!node || NODES[node.type].kind !== 'trigger') throw new Error('Deploy first: that trigger isn’t running yet');
+    if (!node || !['trigger', 'wiring'].includes(NODES[node.type].kind) || node.type === 'sub' || NODES[node.type].input !== false && NODES[node.type].kind !== 'trigger') throw new Error('Deploy first: that trigger isn’t running yet');
     debug(room, flow, node, `Run by hand${msg.who ? ` as ${msg.who}` : ''}`);
     start(room, flow, node, cleanMsg({ ...msg, trigger: node.name || NODES[node.type].label, at: now() }), 0);
   }
@@ -411,7 +564,7 @@ export function createLogic({ act, toGMs = () => {}, save = () => {}, random = M
   function resetEvents(room) { L(room).events = {}; L(room).gates = {}; changed(room); }
 
   return {
-    fire, tick, joined, setVar: (room, name, value) => { const ok = setVar(room, 'campaign', name, value, {}); if (ok) changed(room); return ok; }, startSession, deploy, saveDraft, setMode, stopAll, answer, runNow, setVarByGM, resetEvents,
+    fire, tick, joined, setVar: (room, name, value) => { const ok = setVar(room, 'campaign', name, value, {}); if (ok) changed(room); return ok; }, startSession, deploy, saveDraft, setMode, stopAll, answer, runNow, setVarByGM, resetEvents, answered, cancel,
     stateFor, statusFor, logOf: (room) => rt(room).log, getVar,
   };
 }

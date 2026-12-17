@@ -2,7 +2,7 @@
 // draft until Deploy; the server (logic.js) runs the deployed flows. Also the Library ▸ Logic tab (on / paused /
 // off, GM buttons, Stop everything) and the Go / Skip questions flows ask the GM. The format: shared/logic.js.
 import { $, $$, esc, store, call, toast, openWindow, getWindow, debounce } from './util.js';
-import { NODES, KINDS, WHO, RULE_OPS, LIMITS, cleanNode, cleanFlows, outsOf, outLabels, summaryOf, missingOf, powersOf } from '../../shared/logic.js';
+import { NODES, KINDS, WHO, RULE_OPS, LIMITS, cleanNode, cleanFlows, outsOf, outLabels, summaryOf, missingOf, powersOf, hasInput, subOuts } from '../../shared/logic.js';
 import { TEMPLATES } from '../../shared/logic-templates.js';
 import { FX, LOOKS, ACTIONS as CUE_ACTIONS } from '../../shared/cues.js';
 
@@ -10,7 +10,7 @@ let socket;
 let state = { mode: 'on', flows: [], draft: null, vars: { campaign: {}, chars: {} }, events: {}, asks: [], buttons: [] };
 let status = {};
 let log = [];
-let refs = { doors: [], scenes: [], handouts: [], tracks: [], cues: [], players: [], requests: [] };
+let refs = { doors: [], scenes: [], handouts: [], tracks: [], cues: [], players: [], requests: [], zones: [], npcs: [], clocks: [], tables: [] };
 
 // the editor's own state
 let draft = [];     // the flows being edited
@@ -38,6 +38,7 @@ export function initLogic(s) {
     if (getWindow('logic') && JSON.stringify(state.flows) !== wasDeployed && JSON.stringify(draft) === wasDeployed) { draft = clone(state.flows); render(); }
     else if (getWindow('logic')) { renderTop(); renderBottom(); }
   });
+  socket.on('logic:refs', (r) => { refs = { ...refs, ...r }; if (getWindow('logic')) { renderNodes(); renderInspector(); } });
   socket.on('logic:status', (st) => { status = st || {}; if (getWindow('logic')) renderNodes(); });
   socket.on('logic:debug', (e) => { log.push(e); if (log.length > 200) log.shift(); if (getWindow('logic') && bottom === 'debug') renderBottom(); if (e.bad && !getWindow('logic') && store.isGM) toast(`Logic: ${e.text}`, true); });
   $('#logic-open')?.addEventListener('click', openEditor);
@@ -126,7 +127,18 @@ const saveDraft = debounce(() => {
   if (!getWindow('logic')) return;
   call(socket, 'logic:draft', { flows: dirty() ? draft : null }).catch((e) => toast(e.message, true));
 }, 800);
-function edited() { saveDraft(); renderTop(); }
+function edited() { syncSubs(); saveDraft(); renderTop(); }
+/** Copies of a subflow follow it: as many ways out as its outputs, one box per setting. */
+function syncSubs() {
+  const subs = new Map(draft.filter((f) => f.sub).map((f) => [f.id, f]));
+  for (const f of draft) for (const n of f.nodes) {
+    if (n.type !== 'sub' || !subs.has(n.cfg.sub)) continue;
+    const sf = subs.get(n.cfg.sub);
+    n.cfg.outs = subOuts(sf);
+    n.cfg.values = Object.fromEntries((sf.params || []).map((p) => [p, n.cfg.values?.[p] ?? '']));
+    n.wires = Array.from({ length: n.cfg.outs }, (_, i) => n.wires[i] || []);
+  }
+}
 
 function render() { renderTop(); renderPalette(); renderNodes(); renderInspector(); renderBottom(); }
 const body = () => getWindow('logic')?.body;
@@ -136,10 +148,12 @@ function renderTop() {
   if (!el) return;
   const fl = flowOf();
   el.innerHTML = `
-    <div class="lg-tabs">${draft.map((f) => `<button class="lg-tab${f.id === fl?.id ? ' on' : ''}${f.on ? '' : ' off'}" data-tab="${esc(f.id)}" title="${f.on ? '' : 'Switched off'}">${esc(f.name)}</button>`).join('')}
-      <button class="lg-tab lg-addtab" data-act="tab-add" title="New flow tab">＋</button></div>
+    <div class="lg-tabs">${draft.map((f) => `<button class="lg-tab${f.id === fl?.id ? ' on' : ''}${f.on || f.sub ? '' : ' off'}${f.sub ? ' sub' : ''}" data-tab="${esc(f.id)}" title="${f.sub ? 'A subflow: use it from the palette’s Your subflows' : f.on ? '' : 'Switched off'}">${f.sub ? '⧉ ' : ''}${esc(f.name)}</button>`).join('')}
+      <button class="lg-tab lg-addtab" data-act="tab-add" title="New flow tab">＋</button><button class="lg-tab lg-addtab" data-act="sub-add" title="New subflow: a group of nodes you can use as one node, with its own settings">＋ Subflow</button></div>
     <div class="lg-tools">
-      ${fl ? `<label class="small"><input type="checkbox" data-act="tab-on" ${fl.on ? 'checked' : ''}> On</label>
+      ${fl?.sub ? `<label class="small" title="Settings each copy fills in; inside the subflow they're {var:name}">Settings <input data-act="sub-params" value="${esc((fl.params || []).join(', '))}" placeholder="e.g. depth, colour" style="width:160px"></label>
+      <button class="btn small ghost" data-act="tab-rename">Rename</button><button class="btn small ghost danger" data-act="tab-del">Delete subflow</button>` : ''}
+      ${fl && !fl.sub ? `<label class="small"><input type="checkbox" data-act="tab-on" ${fl.on ? 'checked' : ''}> On</label>
       <label class="small" title="Every time this tab is set off, you’re asked Go or Skip first"><input type="checkbox" data-act="tab-ask" ${fl.ask ? 'checked' : ''}> Ask me first</label>
       <button class="btn small ghost" data-act="tab-rename">Rename</button><button class="btn small ghost danger" data-act="tab-del">Delete tab</button>` : ''}
       <span class="grow"></span>
@@ -161,6 +175,8 @@ function onTopClick(e) {
   const act = e.target.closest('[data-act]')?.dataset.act;
   const fl = flowOf();
   if (act === 'tab-add') addTab({ name: `Flow ${draft.length + 1}`, nodes: [] });
+  if (act === 'sub-add') addTab({ name: `Subflow ${draft.filter((f) => f.sub).length + 1}`, sub: true, params: [], nodes: [
+    { id: uid(), type: 's.in', x: 40, y: 80, cfg: {}, wires: [[]] }, { id: uid(), type: 's.out', x: 520, y: 80, cfg: { port: 1 }, wires: [] }] });
   if (act === 'tab-rename' && fl) askText('Name this tab', fl.name, (v) => { fl.name = v.slice(0, 40) || fl.name; edited(); renderTop(); });
   if (act === 'tab-del' && fl) confirmInline(`Delete “${fl.name}” and its ${fl.nodes.length} nodes? (Not live until you deploy.)`, () => { draft = draft.filter((x) => x !== fl); tab = draft[0]?.id || null; sel.clear(); edited(); render(); });
   if (act === 'deploy') deploy();
@@ -173,6 +189,7 @@ function onTopChange(e) {
   const fl = flowOf();
   if (act === 'tab-on' && fl) { fl.on = e.target.checked; edited(); renderTop(); }
   if (act === 'tab-ask' && fl) { fl.ask = e.target.checked; edited(); }
+  if (act === 'sub-params' && fl) { fl.params = [...new Set(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))].slice(0, LIMITS.params); edited(); renderNodes(); }
   if (act === 'mode') setMode(e.target.value);
   if (act === 'template') {
     const t = TEMPLATES.find((x) => x.id === e.target.value);
@@ -183,7 +200,7 @@ function onTopChange(e) {
 
 function addTab(fl) {
   if (draft.length >= LIMITS.flows) return toast(`That’s ${LIMITS.flows} tabs already`, true);
-  const f = { id: uid(), name: fl.name || 'Flow', on: true, ask: false, nodes: fl.nodes || [] };
+  const f = { id: uid(), name: fl.name || 'Flow', on: fl.on !== false, ask: false, nodes: fl.nodes || [], ...(fl.sub && { sub: true, params: fl.params || [] }) };
   try { draft.push(cleanFlows([f])[0]); } catch (err) { return toast(err.message, true); }
   tab = draft.at(-1).id;
   sel.clear(); view = { x: 40, y: 40, z: 1 };
@@ -210,23 +227,29 @@ async function deploy() {
 function renderPalette() {
   const el = $('.lg-palette', body());
   if (!el) return;
+  const inSub = !!flowOf()?.sub;
+  const fits = (type, d) => (inSub ? d.kind !== 'trigger' && type !== 'l.in' : !d.subOnly);
+  const mine = draft.filter((f) => f.sub && f.id !== flowOf()?.id);
   el.innerHTML = `<input type="search" class="lg-find" placeholder="Find a node…">` + Object.entries(KINDS).map(([k, label]) => `<h3>${esc(label)}</h3>`
-    + Object.entries(NODES).filter(([, d]) => d.kind === k).map(([type, d]) => `<div class="lg-pal k-${k}" draggable="true" data-type="${type}" title="${esc(d.about)}">${esc(d.label)}</div>`).join('')).join('');
+    + Object.entries(NODES).filter(([type, d]) => d.kind === k && fits(type, d)).map(([type, d]) => `<div class="lg-pal k-${k}" draggable="true" data-type="${type}" title="${esc(d.about)}">${esc(d.label)}</div>`).join('')).join('')
+    + (mine.length ? `<h3>Your subflows</h3>${mine.map((f) => `<div class="lg-pal k-wiring" draggable="true" data-type="sub" data-sub="${esc(f.id)}" title="A copy of your subflow “${esc(f.name)}”">⧉ ${esc(f.name)}</div>`).join('')}` : '');
   $('.lg-find', el).oninput = (e) => {
     const q = e.target.value.toLowerCase();
     for (const p of $$('.lg-pal', el)) p.hidden = !!q && !(`${NODES[p.dataset.type].label} ${NODES[p.dataset.type].about}`.toLowerCase().includes(q));
   };
   for (const p of $$('.lg-pal', el)) {
-    p.ondragstart = (e) => e.dataTransfer.setData('text/lantern-node', p.dataset.type);
-    p.onclick = () => { const c = $('.lg-canvas', body()); addNode(p.dataset.type, (c.clientWidth / 2 - view.x) / view.z - W / 2 + Math.random() * 40, (c.clientHeight / 2 - view.y) / view.z - 30 + Math.random() * 40); };
+    p.ondragstart = (e) => e.dataTransfer.setData('text/lantern-node', p.dataset.sub ? `sub:${p.dataset.sub}` : p.dataset.type);
+    p.onclick = () => { const c = $('.lg-canvas', body()); addNode(p.dataset.type, (c.clientWidth / 2 - view.x) / view.z - W / 2 + Math.random() * 40, (c.clientHeight / 2 - view.y) / view.z - 30 + Math.random() * 40, p.dataset.sub); };
   }
 }
-function addNode(type, x, y) {
+function addNode(type, x, y, sub) {
   let fl = flowOf();
   if (!fl) { addTab({ name: 'Flow 1', nodes: [] }); fl = flowOf(); }
   if (fl.nodes.length >= LIMITS.nodes) return toast(`A tab holds ${LIMITS.nodes} nodes`, true);
-  const n = cleanNode({ type, x, y, id: uid() });
+  if (sub && sub === fl.id) return toast('A subflow can’t hold a copy of itself', true);
+  const n = cleanNode({ type, x, y, id: uid(), ...(sub && { cfg: { sub } }) });
   fl.nodes.push(n);
+  syncSubs();
   sel = new Set([n.id]); selWire = null;
   edited(); renderNodes(); renderInspector();
 }
@@ -235,6 +258,9 @@ function addNode(type, x, y) {
 const names = () => ({
   door: Object.fromEntries(refs.doors.map((d) => [d.id, `${d.name} (${d.scene})`])), scene: Object.fromEntries(refs.scenes.map((x) => [x.id, x.name])),
   handout: Object.fromEntries(refs.handouts.map((x) => [x.id, x.name])), cue: Object.fromEntries(refs.cues.map((x) => [x.id, x.name])), request: Object.fromEntries((refs.requests || []).map((x) => [x.id, x.name])), track: Object.fromEntries(refs.tracks.map((x) => [x.id, x.name])),
+  zone: Object.fromEntries((refs.zones || []).map((x) => [x.id, x.name])), npc: Object.fromEntries((refs.npcs || []).map((x) => [x.id, x.name])),
+  clock: Object.fromEntries((refs.clocks || []).map((x) => [x.id, x.name])), table: Object.fromEntries((refs.tables || []).map((x) => [x.id, x.name])),
+  sub: Object.fromEntries(draft.filter((f) => f.sub).map((f) => [f.id, f.name])),
 });
 function statusLine(n) {
   const miss = missingOf(n);
@@ -263,8 +289,8 @@ function renderNodes() {
     return `<div class="lg-node k-${d.kind}${sel.has(n.id) ? ' sel' : ''}${changed ? ' changed' : ''}" data-node="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;width:${W}px;height:${heightOf(n)}px">
       <div class="lg-head">${esc(n.name || d.label)}</div>
       <div class="lg-sum">${esc(summaryOf(n, nm)) || '&nbsp;'}</div>
-      ${d.kind === 'trigger' ? '' : '<span class="lg-in" data-in="1"></span>'}
-      ${Array.from({ length: d.kind === 'trigger' ? 1 : outs }, (_, i) => `<span class="lg-out" data-out="${i}" style="top:${portY(i) - 6}px">${labels[i] && outs > 1 ? `<i>${esc(labels[i])}</i>` : ''}</span>`).join('')}
+      ${hasInput(n.type) ? '<span class="lg-in" data-in="1"></span>' : ''}
+      ${Array.from({ length: hasInput(n.type) ? outs : 1 }, (_, i) => `<span class="lg-out" data-out="${i}" style="top:${portY(i) - 6}px">${labels[i] && outs > 1 ? `<i>${esc(labels[i])}</i>` : ''}</span>`).join('')}
       <div class="lg-status">${statusLine(n)}</div>
     </div>`;
   }).join('');
@@ -294,11 +320,12 @@ function wireCanvas(w) {
   const toWorld = (e) => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left - view.x) / view.z, y: (e.clientY - r.top - view.y) / view.z }; };
   canvas.addEventListener('dragover', (e) => e.preventDefault());
   canvas.addEventListener('drop', (e) => {
-    const type = e.dataTransfer.getData('text/lantern-node');
+    const raw = e.dataTransfer.getData('text/lantern-node');
+    const [type, sub] = raw.startsWith('sub:') ? ['sub', raw.slice(4)] : [raw, ''];
     if (!NODES[type]) return;
     e.preventDefault();
     const p = toWorld(e);
-    addNode(type, p.x - W / 2, p.y - 20);
+    addNode(type, p.x - W / 2, p.y - 20, sub);
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -324,7 +351,7 @@ function wireCanvas(w) {
         removeEventListener('pointermove', move); removeEventListener('pointerup', up);
         const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lg-node');
         const t = target && fl.nodes.find((x) => x.id === target.dataset.node);
-        if (t && t.id !== n.id && NODES[t.type].kind !== 'trigger' && !n.wires[port].includes(t.id)) { n.wires[port].push(t.id); edited(); }
+        if (t && t.id !== n.id && hasInput(t.type) && !n.wires[port].includes(t.id)) { n.wires[port].push(t.id); edited(); }
         renderWires();
       };
       addEventListener('pointermove', move); addEventListener('pointerup', up);
@@ -483,14 +510,20 @@ function picker(kind, cur, n) {
   if (kind === 'scene') list = refs.scenes.map((x) => [x.id, x.name]);
   if (kind === 'handout') list = refs.handouts.map((x) => [x.id, x.group ? `${x.group} / ${x.name}` : x.name]);
   if (kind === 'cue') list = refs.cues.map((x) => [x.id, x.name]);
+  if (kind === 'zone') list = (refs.zones || []).map((x) => [x.id, `${x.name} · ${x.scene}`]);
+  if (kind === 'npc') list = (refs.npcs || []).map((x) => [x.id, x.group ? `${x.group} / ${x.name}` : x.name]);
+  if (kind === 'clock') list = (refs.clocks || []).map((x) => [x.id, x.name]);
+  if (kind === 'table') list = (refs.tables || []).map((x) => [x.id, `${x.group === 'Built in' ? '📚 ' : ''}${x.name}`]);
+  if (kind === 'sub') list = draft.filter((f) => f.sub && f.id !== tab).map((f) => [f.id, f.name]);
   if (kind === 'request') list = (refs.requests || []).map((x) => [x.id, x.name]);
   if (kind === 'track') {
     const want = CUE_ACTIONS[n.cfg.act]?.track;
     list = refs.tracks.filter((t) => !want || t.kind === want).map((t) => [t.id, t.name]);
   }
   const known = list.some(([id]) => id === cur);
-  const empty = { door: 'Pick a door…', scene: n.type === 't.scene' ? 'Any scene' : 'Pick a scene…', handout: 'Pick a handout…', cue: 'Pick a cue…', track: 'Pick a track…', request: 'Pick a request…' }[kind];
-  const hint = !list.length ? { door: 'No doors yet: draw some with the map’s Walls tool.', handout: 'No handouts yet: add them in Library ▸ Handouts.', cue: 'No cues yet: Audio ▸ Shortcuts & lights.', track: 'No tracks of that kind in the Audio tab yet.', request: 'No requests yet: Scene ▸ Connect… ▸ Sending.', scene: '' }[kind] : '';
+  const empty = { door: 'Pick a door…', scene: n.type === 't.scene' ? 'Any scene' : 'Pick a scene…', handout: 'Pick a handout…', cue: 'Pick a cue…', track: 'Pick a track…', zone: 'Pick an area…', npc: 'Pick an NPC…', clock: 'Pick a clock…', table: 'Pick a table…', sub: 'Pick a subflow…', request: 'Pick a request…' }[kind];
+  const hint = !list.length ? { door: 'No doors yet: draw some with the map’s Walls tool.', handout: 'No handouts yet: add them in Library ▸ Handouts.', cue: 'No cues yet: Audio ▸ Shortcuts & lights.', track: 'No tracks of that kind in the Audio tab yet.', scene: '',
+    zone: 'No areas yet: draw some with the map’s Areas tool, then press Refresh lists.', npc: 'No NPCs yet: add them in Library ▸ NPCs.', clock: 'No clocks yet: add one from the Scene tab.', table: '', sub: 'No subflows yet: press ＋ Subflow at the top.', request: 'No requests yet: Scene ▸ Connect… ▸ Sending.' }[kind] : '';
   return `<select data-f>${opt('', empty, cur)}${cur && !known ? opt(cur, '(gone)', cur) : ''}${list.map(([id, l]) => opt(id, l, cur)).join('')}</select>${hint ? `<div class="muted small">${esc(hint)}</div>` : ''}`;
 }
 function fieldHtml(fd, n) {
@@ -523,9 +556,16 @@ function fieldHtml(fd, n) {
         <select data-l="fx">${Object.entries(FX).map(([k, l]) => opt(k, l, v.fx)).join('')}</select><label class="small">Fade <input data-l="fade" type="number" min="0" max="10" step="0.5" value="${v.fade}"> s</label>
         <label class="small"><input data-l="screen" type="checkbox" ${v.screen ? 'checked' : ''}> Glow on screens too</label>
         <select data-l="preset">${opt('', 'Ready-made looks…', '')}${LOOKS.map((l, i) => opt(i, l.name, '')).join('')}</select></div>`; break;
-    case 'door': case 'scene': case 'handout': case 'cue': case 'track': case 'request': input = picker(fd.type, v, n); break;
+    case 'door': case 'scene': case 'handout': case 'cue': case 'track': case 'zone': case 'npc': case 'clock': case 'table': case 'sub': case 'request': input = picker(fd.type, v, n); break;
+    case 'params': {
+      const keys = Object.keys(v || {});
+      if (!keys.length) return '';
+      input = keys.map((k) => `<label class="small">${esc(k)} <input data-p="${esc(k)}" value="${esc(v[k])}" maxlength="200"></label>`).join('') + '<div class="muted small">Inside the subflow these are {var:name}. {who}, {total} and {var:…} work here too.</div>';
+      break;
+    }
     default: input = '';
   }
+  if (fd.hidden) return '';
   return `<div class="lg-field" data-key="${fd.key}" data-type="${fd.type}"><label>${esc(fd.label)}</label>${input}${hint}</div>`;
 }
 const allNames = (type) => draft.flatMap((f) => f.nodes.flatMap((n) => NODES[n.type].fields.filter((fd) => fd.type === type).map((fd) => n.cfg[fd.key]))).filter(Boolean);
@@ -540,7 +580,8 @@ function renderInspector() {
     el.innerHTML = nodes.length ? `<h3>${nodes.length} nodes</h3><p class="muted small">Drag to move them together, Ctrl+C to copy, Delete to remove.</p><button class="btn small danger" data-del>Delete them</button>`
       : `<h3>How it works</h3><p class="muted small">Like Node-RED: a <b>trigger</b> starts a message when something happens at the table. The message travels along the wires: <b>conditions</b> send it one way or another, <b>actions</b> do things and pass it on, <b>flow</b> nodes wait, ask you or pick at random.</p>
          <p class="muted small">Changes are a draft until you press <b>Deploy</b>. Players never see any of this, only what it does.</p>
-         <p class="muted small">In chat texts, <code>{who}</code>, <code>{total}</code>, <code>{text}</code> and <code>{var:name}</code> are filled in.</p>`;
+         <p class="muted small">In chat texts, <code>{who}</code>, <code>{total}</code>, <code>{text}</code>, <code>{zone}</code>, <code>{token}</code> and <code>{var:name}</code> are filled in.</p>
+         <p class="muted small"><b>Links, subflows and errors:</b> Link out sends a message to every Link in with the same name. ＋ Subflow makes a group of nodes you can drop in like one node. Catch starts when something on its tab goes wrong.</p>`;
     const del = $('[data-del]', el);
     if (del) del.onclick = () => { removeNodes(nodes.map((n) => n.id)); edited(); renderNodes(); renderInspector(); };
     return;
@@ -575,6 +616,7 @@ function onField(e, n, key, type, update, committed = false) {
   const t = e.target;
   const c = n.cfg;
   if (type === 'who') c[key] = { ...c[key], [t.dataset.f]: t.value };
+  else if (type === 'params') { if (!t.dataset.p) return; c[key] = { ...c[key], [t.dataset.p]: t.value }; }
   else if (type === 'rules') {
     const row = t.closest('[data-rule]');
     if (!row) return;
@@ -590,7 +632,8 @@ function onField(e, n, key, type, update, committed = false) {
   else c[key] = t.value;
   update();
   // things that change the shape of the inspector: redraw it once the choice is made
-  if (committed && ['who', 'rules', 'look', 'weights', 'select', 'check', 'num'].includes(type)) renderInspector();
+  if (type === 'sub') { syncSubs(); renderNodes(); }
+  if (committed && ['who', 'rules', 'look', 'weights', 'select', 'check', 'num', 'sub'].includes(type)) renderInspector();
 }
 
 // ---------- debug and variables ----------
@@ -600,9 +643,11 @@ function renderBottom() {
   const time = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const vars = Object.entries(state.vars.campaign || {});
   const chars = Object.entries(state.vars.chars || {}).flatMap(([who, m]) => Object.entries(m).map(([k, v]) => [who, k, v]));
-  el.innerHTML = `<div class="lg-btabs"><button class="${bottom === 'debug' ? 'on' : ''}" data-b="debug">Debug</button><button class="${bottom === 'vars' ? 'on' : ''}" data-b="vars">Variables and events</button>
-    <span class="grow"></span>${bottom === 'debug' ? '<button class="btn small ghost" data-clear>Clear</button>' : '<button class="btn small ghost" data-reset title="Forget every marked event and reopen every gate">Reset events and gates</button>'}</div>
-    <div class="lg-bbody">${bottom === 'debug'
+  el.innerHTML = `<div class="lg-btabs"><button class="${bottom === 'debug' ? 'on' : ''}" data-b="debug">Debug</button><button class="${bottom === 'vars' ? 'on' : ''}" data-b="vars">Variables and events</button><button class="${bottom === 'waits' ? 'on' : ''}" data-b="waits">Waiting${state.waiting?.length ? ` (${state.waiting.length})` : ''}</button>
+    <span class="grow"></span>${bottom === 'debug' ? '<button class="btn small ghost" data-clear>Clear</button>' : bottom === 'vars' ? '<button class="btn small ghost" data-reset title="Forget every marked event and reopen every gate">Reset events and gates</button>' : ''}</div>
+    <div class="lg-bbody">${bottom === 'waits'
+      ? (state.waiting?.length ? `<table class="lg-vars"><tr><th>Flow</th><th>Node</th><th>Waiting for</th><th>Who</th><th></th></tr>${state.waiting.map((w) => `<tr><td>${esc(w.flowName)}</td><td>${esc(w.nodeName)}</td><td>${esc(w.what)}${w.need?.length ? `: ${esc(w.need.join(', '))}` : ''}${w.until ? ` <span class="muted">until ${time(w.until)}</span>` : ''}</td><td>${esc(w.who)}</td><td><button class="btn small ghost" data-wcancel="${esc(w.id)}">Cancel</button></td></tr>`).join('')}</table>` : '<p class="muted small">Nothing is waiting. Delays, Ask the GM, Ask for a roll and Wait for nodes show here while they wait.</p>')
+      : bottom === 'debug'
       ? (log.length ? log.slice().reverse().map((x) => `<div class="lg-log${x.bad ? ' bad' : ''}" data-goto="${esc(x.flow)}|${esc(x.node)}"><span class="muted">${time(x.at)}</span> ${x.nodeName ? `<b>${esc(x.flowName)} › ${esc(x.nodeName)}</b> ` : ''}${esc(x.text)}${x.msg ? `<code>${esc(JSON.stringify(x.msg))}</code>` : ''}</div>`).join('') : '<p class="muted small">What your flows do shows here, with anything they couldn’t do. Add a Debug node to see the message at any point.</p>')
       : `<table class="lg-vars"><tr><th>Whose</th><th>Variable</th><th>Value</th><th></th></tr>
         ${vars.map(([k, v]) => `<tr><td class="muted">Campaign</td><td>${esc(k)}</td><td><input data-var="${esc(k)}" data-who="" value="${esc(String(v))}"></td><td><button class="iconbtn" data-vdel="${esc(k)}" data-who="">✕</button></td></tr>`).join('')}
@@ -613,6 +658,8 @@ function renderBottom() {
     const b = e.target.closest('[data-b]');
     if (b) { bottom = b.dataset.b; renderBottom(); return; }
     if (e.target.closest('[data-clear]')) { log = []; renderBottom(); }
+    const wc = e.target.closest('[data-wcancel]');
+    if (wc) call(socket, 'logic:cancel', { id: wc.dataset.wcancel }).catch((err) => toast(err.message, true));
     if (e.target.closest('[data-reset]')) call(socket, 'logic:reset', {}).then(() => toast('Events and gates reset'), (err) => toast(err.message, true));
     const g = e.target.closest('[data-goto]');
     if (g) { const [f, n] = g.dataset.goto.split('|'); if (n && draft.some((x) => x.id === f)) { tab = f; sel = new Set([n]); render(); } }

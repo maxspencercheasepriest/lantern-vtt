@@ -1427,7 +1427,8 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .lg-palette h3 { margin: 10px 0 4px; }
 .lg-find { width: 100%; box-sizing: border-box; }
 .lg-pal { padding: 4px 8px; margin: 3px 0; border-radius: 5px; cursor: grab; font-size: 13px; border-left: 4px solid; background: var(--panel-2); }
-.k-trigger { --k: #6fbf73; } .k-condition { --k: #e8a33d; } .k-action { --k: #6d9dc5; } .k-flow { --k: #9a958c; }
+.k-trigger { --k: #6fbf73; } .k-condition { --k: #e8a33d; } .k-action { --k: #6d9dc5; } .k-flow { --k: #9a958c; } .k-wiring { --k: #b07ad8; }
+.lg-tab.sub { font-style: italic; }
 .lg-pal { border-left-color: var(--k); }
 .lg-canvas { position: relative; overflow: hidden; background: #111114; background-image: radial-gradient(#2a2a31 1px, transparent 1px); background-size: 20px 20px; outline: none; cursor: grab; touch-action: none; }
 .lg-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -1605,3 +1606,14 @@ body.phone .sheet .list[style*="1fr 1fr"] { grid-template-columns: 1fr !importan
 .bd-ho.done { border-color: var(--green); }
 .bd-ho:hover { border-color: var(--amber); }
 body.phone .bd-form { left: 8px; right: 8px; width: auto; }
+
+/* roll request cards (requests.js) */
+.reqcard { border: 1px solid #b48a3c88; background: #b48a3c14; border-radius: 9px; padding: 8px 10px; margin-top: 4px; display: grid; gap: 6px; }
+.reqcard .rq-head b { color: var(--amber); }
+.reqcard .rq-note { font-style: italic; }
+.reqcard .rq-roll { justify-self: start; }
+.reqcard .rq-answers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.reqcard .ok { color: #6fcf7f; } .reqcard .bad { color: #e0605a; }
+.reqcard .linklike { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0 0 0 8px; }
+.rq-form { display: grid; gap: 8px; } .rq-form label { display: grid; gap: 3px; } .rq-form label.check { display: flex; gap: 6px; }
+#zone-opts input:not([type=color]) { background: #111; color: inherit; border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 6px; }

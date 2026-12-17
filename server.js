@@ -20,7 +20,7 @@ import {
   RULESETS, freshCombat, newEntry, cleanEntry, sortEntries, rollInitiative, nextTurn, combatFor,
   cleanNote, noteVisible, noteEditable, cleanNoteFolders, keepDeepest,
 } from './campaign.js';
-import { cleanFx, FX_LIMITS } from './shared/fx.js';
+import { cleanFx, FX_LIMITS, BURSTS as FX_BURSTS } from './shared/fx.js';
 import { cleanPath, isWithin, movePath, parentOf, nameOf, joinPath, ancestorsOf, FOLDER_LIMITS } from './shared/folders.js';
 import * as SB from './soundboard.js';
 import * as V from './shared/vision.js';
@@ -45,7 +45,8 @@ import { DeviceHub, rollView, combatView, partyView, clocksView, cleanWebhooks, 
 import { buildRecap, sessionDays, defaultDay, cleanRecap } from './shared/recap.js';
 import { cleanCue, cleanCues, cleanLook, MAX_CUES, ACTIONS as CUE_ACTIONS } from './shared/cues.js';
 import { createLogic } from './logic.js';
-import { cleanLogic, cleanName as logicName } from './shared/logic.js';
+import { cleanLogic, cleanName as logicName, passed as rollPassed } from './shared/logic.js';
+import { findField, setField, giveItem, takeItem, healthOf } from './shared/logic-sheets.js';
 import { cleanCardDesign } from './shared/cards.js';
 import { diceForResult } from './shared/dice3d.js';
 import { GamePlugins, zipFolder } from './plugins.js';
@@ -290,8 +291,17 @@ export function startServer(opts = {}) {
       dice: 'screen', // 3D dice: 'screen' (over everyone's screen), 'table' (on the map, knocking tokens about) or 'off'
       devices: [],    // security on a generated map: cameras, door locks, alarm, turrets (see 'scene:build')
       fx: [],         // map effects left on the scene: fire, water, smoke, magic circles (shared/fx.js)
+      zones: [],      // areas the GM drew for the logic editor (Token enters area): only the GM sees them
     };
   }
+  const MAX_ZONES = 50;
+  const cleanZone = (z, old = {}) => ({
+    id: old.id || (typeof z.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(z.id) ? z.id : uid()),
+    name: str(z.name ?? old.name ?? '', 40).trim() || 'Area',
+    x: Math.round(num(z.x, old.x ?? 0, -50000, 50000)), y: Math.round(num(z.y, old.y ?? 0, -50000, 50000)),
+    w: Math.round(num(z.w, old.w ?? 70, 10, 50000)), h: Math.round(num(z.h, old.h ?? 70, 10, 50000)),
+    color: okColor(z.color) || old.color || '#e0a030',
+  });
   const CAMERA_HALF = 0.65; // a camera sees about 75 degrees either way of where it points
   const DEVICE_TYPES = ['camera', 'lock', 'alarm', 'turret'];
   const DEVICE_STATES = { camera: ['live', 'looped', 'dark'], lock: ['locked', 'unlocked', 'sealed'], alarm: ['armed', 'disarmed', 'triggered'], turret: ['active', 'safe', 'slaved'] };
@@ -302,7 +312,8 @@ export function startServer(opts = {}) {
     delete fog.enabled;
     return { ...base, ...sc, id: sc.id || base.id, map: { ...base.map, ...(sc.map || {}) }, fog,
       tokens: sc.tokens || [], drawings: sc.drawings || [], walls: sc.walls || [], devices: sc.devices || [],
-      fx: (Array.isArray(sc.fx) ? sc.fx : []).flatMap((f) => { try { return [{ id: typeof f.id === 'string' ? f.id.slice(0, 32) : uid(), ...cleanFx(f) }]; } catch { return []; } }) };
+      fx: (Array.isArray(sc.fx) ? sc.fx : []).flatMap((f) => { try { return [{ id: typeof f.id === 'string' ? f.id.slice(0, 32) : uid(), ...cleanFx(f) }]; } catch { return []; } }),
+      zones: (Array.isArray(sc.zones) ? sc.zones : []).slice(0, MAX_ZONES).map((z) => cleanZone(z || {})) };
   }
   const sceneById = (room, id) => room.scenes.find((x) => x.id === id) || null;
   const activeScene = (room) => sceneById(room, room.activeScene) || room.scenes[0];
@@ -439,6 +450,7 @@ export function startServer(opts = {}) {
       // players only learn about cameras the crew has hacked into (they see through them)
       devices: viewer.isGM ? sc.devices : sc.devices.filter((d) => d.type === 'camera' && d.state === 'looped'),
       fx: viewer.isGM ? sc.fx : sc.fx.filter((f) => f.layer !== 'gm'), // effects on the GM layer stay with the GM
+      zones: viewer.isGM ? sc.zones || [] : [], // the logic editor's areas are the GM's secret
     };
   }
   /** Hacked cameras the party can see through, as viewpoints with a cone. */
@@ -487,7 +499,46 @@ export function startServer(opts = {}) {
       room.sceneTimer = null;
       for (const s of room.sockets) s.emit('scene', sceneFor(room, s.data));
       devices.changed(room, 'party', partyView(activeScene(room)));
+      try { checkZones(room); } catch (e) { log(`areas: ${e.message}`); }
     }, 33);
+  }
+  /**
+   * The logic editor's areas: which tokens are inside each one, so a token going in or out fires Token enters area.
+   * The first look at an area only notes who's there (loading a game doesn't set everything off).
+   */
+  function checkZones(room) {
+    const seen = (room.zoneSeen ||= new Map());
+    for (const sc of room.scenes) {
+      if (!sc.zones?.length) continue;
+      const g = sc.map.gridSize;
+      for (const z of sc.zones) {
+        const inside = new Set(sc.tokens.filter((t) => !V.isScenery(t) && V.inBox(...V.tokenCenter(t, g), z)).map((t) => t.id));
+        const before = seen.get(z.id);
+        seen.set(z.id, inside);
+        if (!before || !room.logic?.flows?.length) continue;
+        for (const id of inside) if (!before.has(id)) zoneEvent(room, sc, z, id, 'enter');
+        for (const id of before) if (!inside.has(id) && sc.tokens.some((t) => t.id === id)) zoneEvent(room, sc, z, id, 'leave');
+      }
+    }
+  }
+  const logicToken = (t) => ({ id: t.id, label: t.label || '', sheetId: t.sheetId || null, npc: !(t.owners || []).length });
+  function zoneEvent(room, sc, z, id, event) {
+    const t = sc.tokens.find((x) => x.id === id);
+    if (!t) return;
+    const owners = (t.owners || []).filter((o) => o !== '*');
+    logic.fire(room, 'zone', { who: owners[0] || '', gm: !owners.length, token: logicToken(t), zone: { id: z.id, name: z.name }, scene: { id: sc.id, name: sc.name }, event }, { depth: 0 });
+  }
+  function findZone(room, id) {
+    for (const sc of room.scenes) { const z = (sc.zones || []).find((x) => x.id === id); if (z) return { sc, z }; }
+    return { sc: null, z: null };
+  }
+  /** Put a token somewhere inside an area, on the grid, and count it as already there (so it doesn't set the area off). */
+  function placeInZone(room, t, z, sc) {
+    const g = sc.map.gridSize, size = (t.size || 1) * g;
+    const spareX = Math.max(0, z.w - size), spareY = Math.max(0, z.h - size);
+    const snap = (v, lo, spare) => Math.min(lo + spare, Math.max(lo, Math.round((lo + Math.random() * spare) / g) * g));
+    t.x = snap(0, z.x, spareX); t.y = snap(0, z.y, spareY);
+    room.zoneSeen?.get(z.id)?.add(t.id);
   }
   function sendSheets(room) {
     if (room.sheetsTimer) return;
@@ -738,7 +789,87 @@ export function startServer(opts = {}) {
 
   // ---------- the logic editor (logic.js runs the flows; these are its actions that change the game) ----------
   const toGMs = (room, evt, data) => { for (const s of room.sockets) if (s.data?.isGM) s.emit(evt, data); };
-  const logic = createLogic({ act: logicAct, toGMs, save: (room) => save(room), random: () => crypto.randomInt(0, 2 ** 30) / 2 ** 30, log });
+  const logic = createLogic({ act: logicAct, toGMs, save: (room) => save(room), random: () => crypto.randomInt(0, 2 ** 30) / 2 ** 30, log, findSheet: logicSheet });
+  const isGmName = (room, name) => !!name && (!!room.played?.[name]?.gm || [...room.sockets].some((s) => s.data?.name === name && s.data.isGM));
+  const gmNameOf = (room) => [...room.sockets].find((s) => s.data?.isGM && !s.data.display)?.data.name || Object.entries(room.played || {}).find(([, v]) => v?.gm)?.[0] || '';
+  const NOT_CHARACTERS = ['travship', 'fitdcrew'];
+  /** The character a node means: one by name, the sheet the message is about, the token's sheet, or the person's own. */
+  function logicSheet(room, msg, c = {}) {
+    const nameOf = (s) => String(s.data?.name || '').trim().toLowerCase();
+    if (c.whose === 'name') {
+      const want = String(c.char || '').trim().toLowerCase();
+      return want ? room.sheets.find((s) => nameOf(s) === want) || room.sheets.find((s) => nameOf(s).includes(want)) || null : null;
+    }
+    // a player's own token first, then the person's own character, then whatever sheet or token the message is about (an NPC's)
+    const byId = (id) => (id && room.sheets.find((x) => x.id === id)) || null;
+    const own = msg.token && !msg.token.npc && byId(msg.token.sheetId);
+    if (own && (!msg.who || own.owner === msg.who)) return own;
+    const mine = msg.who && room.sheets.find((s) => s.owner === msg.who && !NOT_CHARACTERS.includes(s.system));
+    return mine || byId(msg.sheet?.id) || byId(msg.token?.sheetId);
+  }
+  /** After a sheet changed: keep token bars in step, and a character whose health just ran out "goes down". */
+  function sheetHealthChanged(room, sheet, before) {
+    const after = healthOf(sheet.system, sheet.data);
+    if (!after) return;
+    if ('hp' in (sheet.data || {}) && after.max > 0) {
+      let moved = false;
+      for (const t of allTokens(room)) if (t.sheetId === sheet.id && t.bar) { t.bar = { cur: after.cur, max: after.max }; moved = true; }
+      if (moved) sendScene(room);
+    }
+    if (after.down && !before?.down) {
+      const npc = !sheet.owner || isGmName(room, sheet.owner);
+      const t = allTokens(room).find((x) => x.sheetId === sheet.id);
+      logic.fire(room, 'down', { who: npc ? '' : sheet.owner, gm: npc, npc, event: 'down', sheet: { id: sheet.id, name: sheet.data?.name || '' }, ...(t && { token: logicToken(t) }) });
+    }
+  }
+  /** A roll request card in chat: the GM (or a flow) asks people to roll. Whispered to them; anyone if nobody's named. */
+  function postRequest(room, { to = [], expr, label, note, check, by = 'Narrator', color = '#b48a3c' }) {
+    const who = [...new Set(to.map(cleanName).filter(Boolean))].slice(0, 20);
+    const type = ['sheet', 'le', 'ge'].includes(check?.type) ? check.type : 'none';
+    const request = {
+      id: uid(), expr: str(expr, 60).trim() || '1d100', label: str(label, 60).trim() || 'Roll', note: str(note, 120),
+      check: { type, value: type === 'none' ? '' : str(check?.value, 40) }, who, answers: {}, closed: false,
+    };
+    postMessage(room, { kind: 'request', from: str(by, 40) || 'Narrator', color, isGM: true, text: `🎲 Roll for ${request.label}`, request, visibility: who.length ? 'whisper' : 'all', to: who });
+    return request;
+  }
+  /** What a request's roll is checked against, for this person (their sheet's value, or the GM's number). */
+  function requestCheck(room, r, name) {
+    const v = r.check?.value;
+    if (r.check?.type === 'le') return Number.isFinite(+v) ? { type: 'under', target: +v } : null;
+    if (r.check?.type === 'ge') return Number.isFinite(+v) ? { type: 'dc', target: +v } : null;
+    if (r.check?.type !== 'sheet') return null;
+    const sheet = room.sheets.find((s) => s.owner === name && !NOT_CHARACTERS.includes(s.system));
+    const at = sheet && findField(sheet.data, v);
+    if (!at || !Number.isFinite(Number(at.value))) return null;
+    return { type: /^(1?d100|d%)$/i.test(r.expr.replace(/\s/g, '')) ? 'pct' : 'under', target: Number(at.value), sheetName: sheet.data?.name || '' };
+  }
+  const patchChat = (room, m) => { for (const s of room.sockets) if (canSeeMsg(m, s.data)) s.emit('chat:patch', { id: m.id, request: m.request }); };
+  /** A roll that answers an open request (made from its card, or with real dice and the same label). */
+  function answerRequests(room, m, roll) {
+    for (let i = room.chat.length - 1; i >= Math.max(0, room.chat.length - 200); i--) {
+      const q = room.chat[i];
+      if (q.kind !== 'request' || !q.request || q.request.closed) continue;
+      const r = q.request;
+      if (m.meta?.request ? m.meta.request !== r.id : r.label.toLowerCase() !== String(m.label || '').toLowerCase()) continue;
+      if (r.who.length ? !r.who.some((n) => n.toLowerCase() === String(m.from).toLowerCase()) : m.isGM) continue;
+      if (r.answers[m.from]) continue;
+      r.answers[m.from] = { total: roll.total, passed: rollPassed(roll) };
+      if (r.who.length && r.who.every((n) => r.answers[n])) r.closed = true;
+      patchChat(room, q); save(room);
+      logic.answered(room, r.id, m.from, roll);
+      return;
+    }
+  }
+  /** A prop (or a gadget) sends a signal: Prop signal triggers run, and one of them may answer it. */
+  function propSignal(room, data) {
+    const signalId = uid();
+    const replies = (room.logicReplies ||= new Map());
+    const fired = logic.fire(room, 'signal', { ...data, signalId }, { depth: 0 });
+    const reply = replies.get(signalId) || null;
+    replies.delete(signalId);
+    return { fired, reply };
+  }
   setInterval(() => { for (const room of rooms.values()) { try { logic.tick(room); } catch (e) { log(`logic tick: ${e.message}`); } } }, 1000).unref?.();
   function findDoor(room, id) {
     for (const sc of room.scenes) { const w = sc.walls.find((x) => x.id === id && x.kind === 'door'); if (w) return { sc, w }; }
@@ -763,6 +894,10 @@ export function startServer(opts = {}) {
     return {
       doors, scenes: room.scenes.map((sc) => ({ id: sc.id, name: sc.name })), handouts: (room.handouts || []).map((h) => ({ id: h.id, name: h.name, group: h.group || '' })),
       tracks: (room.audio.tracks || []).map((t) => ({ id: t.id, name: t.name, kind: t.kind })), cues: (room.cues || []).map((c) => ({ id: c.id, name: c.name })), players,
+      zones: room.scenes.flatMap((sc) => (sc.zones || []).map((z) => ({ id: z.id, name: z.name, scene: sc.name, sceneId: sc.id }))),
+      npcs: (room.npcs || []).map((n) => ({ id: n.id, name: n.name, group: n.group || '' })),
+      clocks: (room.clocks || []).map((c) => ({ id: c.id, name: c.name })),
+      tables: [...(room.tables || []).map((t) => ({ id: t.id, name: t.name, group: 'Your tables' })), ...builtinTables(campaignPack(room.settings)).map((t) => ({ id: t.id, name: t.name, group: 'Built in' }))],
       requests: (room.connect?.requests || []).map((r) => ({ id: r.id, name: r.name })),
     };
   }
@@ -811,6 +946,137 @@ export function startServer(opts = {}) {
         const cue = (room.cues || []).find((x) => x.id === c.cue);
         if (!cue) return 'That cue has gone';
         return runCue(room, cue).then((m) => m.join(' · '));
+      }
+      case 'a.spawn': {
+        const npc = (room.npcs || []).find((x) => x.id === c.npc);
+        if (!npc) return 'That NPC has gone';
+        const { sc, z } = findZone(room, c.zone);
+        if (!z) return 'That area has gone';
+        const owner = gmNameOf(room);
+        const already = room.sheets.filter((s) => String(s.data?.name || '').startsWith(npc.name)).length;
+        const made = [];
+        for (let i = 0; i < c.count; i++) {
+          const name = str(c.count > 1 || already ? `${npc.name} ${already + i + 1}` : npc.name, 60);
+          let data;
+          try { data = cleanSheetData({ ...(npc.data || {}), name }); } catch { return 'That NPC’s sheet is too big to copy'; }
+          const sheet = { id: uid(), owner, shared: false, system: npc.system || room.settings.ruleset || 'generic', data, updated: Date.now() };
+          room.sheets.push(sheet);
+          const t = cleanToken({ x: 0, y: 0, size: 1, label: str(name, 40), color: '#8e44ad', image: okImage(data.tokenImage) || okImage(npc.image) || null, framed: !!okImage(data.tokenImage), owners: [], hidden: !!c.hidden, sheetId: sheet.id, ...(c.layer === 'gm' && { layer: 'gm' }) }, { id: uid() });
+          placeInZone(room, t, z, sc);
+          sc.tokens.push(t);
+          made.push(t);
+        }
+        updateExplored(sc); sendScene(room); sendSceneList(room); sendSheets(room); save(room);
+        return { set: { token: logicToken(made[0]), sheet: { id: made[0].sheetId, name: made[0].label }, spawned: made.map((t) => t.id) } };
+      }
+      case 'a.token': {
+        let found = {};
+        if (c.which === 'name') {
+          const want = c.name.trim().toLowerCase();
+          const act = activeScene(room);
+          for (const sc of [act, ...room.scenes.filter((x) => x !== act)]) { const t = sc.tokens.find((x) => String(x.label || '').trim().toLowerCase() === want); if (t) { found = { sc, t }; break; } }
+        } else if (msg.token?.id) found = findToken(room, msg.token.id);
+        const { sc, t } = found;
+        if (!t) return c.which === 'name' ? `No token called “${c.name}”` : 'No token to change: this wasn’t set off by a token';
+        if (c.act === 'show') t.hidden = false;
+        if (c.act === 'hide') t.hidden = true;
+        if (c.act === 'remove') sc.tokens = sc.tokens.filter((x) => x !== t);
+        if (c.act === 'move') {
+          const zf = findZone(room, c.zone);
+          if (!zf.z) return 'That area has gone';
+          if (zf.sc !== sc) { sc.tokens = sc.tokens.filter((x) => x !== t); zf.sc.tokens.push(t); updateExplored(zf.sc); sendSceneList(room); }
+          placeInZone(room, t, zf.z, zf.sc);
+        }
+        updateExplored(sc); sendScene(room); save(room);
+        return { set: { token: logicToken(t) } };
+      }
+      case 'a.fx': {
+        let sc, x, y, z = null;
+        if (c.at === 'token') {
+          const f = msg.token?.id ? findToken(room, msg.token.id) : {};
+          if (!f.t) return 'No token to put it on: this wasn’t set off by a token';
+          sc = f.sc; [x, y] = V.tokenCenter(f.t, sc.map.gridSize);
+        } else {
+          ({ sc, z } = findZone(room, c.zone));
+          if (!z) return 'That area has gone';
+          x = z.x + z.w / 2; y = z.y + z.h / 2;
+        }
+        const r = c.size / 2;
+        const color = okColor(c.color) || undefined;
+        if (c.kind === 'clear') {
+          const g = sc.map.gridSize;
+          sc.fx = sc.fx.filter((f) => !(z ? V.inBox(f.x, f.y, z) : Math.hypot(f.x - x, f.y - y) <= r * g));
+          sendScene(room); save(room);
+          return;
+        }
+        if (FX_BURSTS[c.kind]) {
+          const b = { ...cleanFx({ kind: c.kind, x, y, r, color }, { burst: true }), from: 'Narrator' };
+          for (const s of room.sockets) if (sceneOf(room, s.data).id === sc.id) s.emit('fx:burst', b);
+          return;
+        }
+        if (sc.fx.length >= FX_LIMITS.perScene) return 'That scene has all the effects it can hold';
+        sc.fx.push({ id: uid(), ...cleanFx({ kind: c.kind, x, y, r, color }) });
+        sendScene(room); save(room);
+        return;
+      }
+      case 'a.clock': {
+        const k = (room.clocks || []).find((x) => x.id === c.clock);
+        if (!k) return 'That clock has gone';
+        const before = k.filled;
+        const want = { add: before + c.n, take: before - c.n, set: c.n, fill: k.size, empty: 0 }[c.act];
+        k.filled = Math.max(0, Math.min(k.size, Math.round(want)));
+        if (!k.secret && k.filled === k.size && before < k.size) postMessage(room, { kind: 'text', from: 'Lantern', isGM: true, visibility: 'all', to: [], text: `⏱ ${k.name} is full.` });
+        sendClocks(room); save(room);
+        return { set: { clock: { id: k.id, name: k.name, filled: k.filled, size: k.size } } };
+      }
+      case 'a.table': {
+        const own = room.tables || [];
+        const t = own.find((x) => x.id === c.table) || builtinTable(c.table);
+        if (!t) return 'That table has gone';
+        const find = finder(own, builtinTables(t.system === 'any' ? campaignPack(room.settings) : t.system), builtinTables(campaignPack(room.settings)));
+        return { later: rollTable(t, { roll: secureRoll, find }).then((r) => {
+          if (c.show !== 'none') postMessage(room, { kind: 'text', from: 'Narrator', color: '#b48a3c', isGM: true, visibility: c.show === 'all' ? 'all' : 'gm', to: [], text: `🎲 ${t.name} (${r.die} → ${r.total})\n${r.text}` });
+          return { set: { text: r.text } };
+        }) };
+      }
+      case 'a.sheet': {
+        const sheet = logicSheet(room, msg, c);
+        if (!sheet) return { miss: 'No character sheet to change', stop: true, port: 0 };
+        const raw = ctx.fill(c.value).trim();
+        const done = (data) => {
+          const before = healthOf(sheet.system, sheet.data);
+          sheet.data = cleanSheetData(data);
+          sheet.updated = Date.now();
+          sendSheets(room); save(room);
+          sheetHealthChanged(room, sheet, before);
+        };
+        const info = { sheet: { id: sheet.id, name: sheet.data?.name || '' } };
+        if (c.act === 'give') { done(giveItem(sheet.data, raw)); return { set: info }; }
+        if (c.act === 'take') {
+          const out = takeItem(sheet.data, raw);
+          if (!out) return { miss: `${sheet.data?.name || 'They'} didn’t have ${raw}`, stop: true, port: 0 };
+          done(out); return { set: info };
+        }
+        const apply = (value) => {
+          try { const r = setField(sheet.data, c.field, c.act, value); done(r.data); return { set: { ...info, value: r.after } }; } catch (e) { return { miss: e.message, stop: true, port: 0 }; }
+        };
+        const dice = raw.replace(/\s/g, '').match(/^([+-]?)(\d*d\d.*)$/i);
+        if (dice) return { later: rollExpression(dice[2], secureRoll).then((r) => apply((dice[1] === '-' ? -1 : 1) * r.total)) };
+        return apply(raw);
+      }
+      case 'a.request': {
+        let to;
+        if (c.to === 'all') to = [...new Set([...room.sockets].filter((s) => !s.data?.display && !s.data?.isGM).map((s) => s.data.name))];
+        else if (c.to === 'name') to = [c.name];
+        else to = msg.who && !msg.gm ? [msg.who] : [];
+        if (!to.length) return { miss: c.to === 'trigger' ? 'Nobody to ask: the GM set this off, not a player' : 'No players here to ask', stop: true, port: 1 };
+        const r = postRequest(room, { to, expr: c.dice, label: ctx.fill(c.label), note: ctx.fill(c.note), check: { type: c.check, value: c.target } });
+        return { wait: { kind: 'roll', request: r.id, need: to, until: c.timeout > 0 ? Date.now() + c.timeout * 1000 : 0 } };
+      }
+      case 'a.reply': {
+        if (!msg.signalId) return 'Nothing to answer: a prop didn’t set this off';
+        (room.logicReplies ||= new Map()).set(msg.signalId, { text: str(ctx.fill(c.text), 500), unlock: !!c.unlock });
+        return;
       }
       case 'a.connect': {
         const req = (room.connect?.requests || []).find((x) => x.id === c.request);
@@ -950,9 +1216,11 @@ export function startServer(opts = {}) {
     save(room);
     if (m.kind === 'roll' && m.result) {
       const f = new Set(m.result.flags || []);
-      logic.fire(room, 'roll', { who: m.from, gm: !!m.isGM, roll: {
+      const roll = {
         total: m.result.total, expr: m.result.expr || '', label: m.label || '', source: m.source || 'digital', secret: m.visibility !== 'all',
-        crit: f.has('crit') || f.has('nat20'), fumble: f.has('fumble') || f.has('nat1'), ...(m.meta?.check && { check: m.meta.check }) } });
+        crit: f.has('crit') || f.has('nat20'), fumble: f.has('fumble') || f.has('nat1'), ...(m.meta?.check && { check: m.meta.check }) };
+      logic.fire(room, 'roll', { who: m.from, gm: !!m.isGM, roll });
+      answerRequests(room, m, roll);
     }
     return m;
   }
@@ -1249,6 +1517,19 @@ export function startServer(opts = {}) {
     postMessage(a.room, { kind: 'text', from: a.who.name, color: colorFor(a.who.name), isGM: a.who.isGM, text, to: [], visibility: 'all' });
     res.json({ ok: true });
   });
+  // A prop sends a signal (a button, a keypad code, a terminal command): the logic editor's Prop signal triggers run,
+  // and an Answer the prop node can send words back, or open it. The code is checked on the server, never in the page.
+  app.post('/p/:key/:coll/__lantern/signal', propJson, (req, res) => {
+    const a = propAccess(req, res); if (!a) return;
+    const now = Date.now();
+    a.room.sigRate = (a.room.sigRate || []).filter((t) => now - t < 10e3);
+    if (a.room.sigRate.length >= 30) return res.status(429).json({ error: 'Too many signals: slow down' });
+    a.room.sigRate.push(now);
+    const name = str(req.body?.name, 40).trim();
+    if (!name) return res.status(400).json({ error: 'Name the signal' });
+    const out = propSignal(a.room, { who: a.who.name, gm: !!a.who.isGM, signal: name, text: str(req.body?.text, 500), code: str(req.body?.code, 80), prop: a.coll.title || a.coll.id });
+    res.json({ ok: true, ...out });
+  });
   app.get('/p/:key/:coll/__lantern/sheet', (req, res) => {
     const a = propAccess(req, res); if (!a) return;
     const s = a.room.sheets.find((x) => x.owner === a.who.name);
@@ -1433,6 +1714,8 @@ export function startServer(opts = {}) {
     rooms, getRoom, save, persisted, normalPage, sendPage, pageFor, deleteRoom,
     connectBundle: (roomId, o = {}) => makeBundle(getRoom(roomId).connect, o), importConnect: (roomId, raw, by) => importConnect(getRoom(roomId), raw, by), cleanConnectBundle: cleanBundle, connectSummary: bundleSummary, sendSheets, sendLibraryAll, listCampaigns, slugOf,
     okRoomId, str, uid, safeEqual, cleanSheetData, canEditSheet, tokenArt,
+    // an add-on telling the logic editor something happened (Lantern Plus: a character marked as dead → 'down', event 'dies')
+    logicFire: (room, kind, data) => logic.fire(typeof room === 'string' ? getRoom(room) : room, kind, data, { depth: 0 }),
     get library() { return library; },
     get io() { return io; },
   };
@@ -1582,6 +1865,11 @@ export function startServer(opts = {}) {
           devices.emit(room, 'handout', { handout: { caption: h.name, image: h.image } });
           postMessage(room, { kind: 'handout', from, color: colorFor(from), isGM: true, image: h.image, caption: h.name, width: h.width, height: h.height });
           return res.json({ ok: true });
+        }
+        case 'signal': {
+          const name = str(p.name, 40).trim();
+          if (!name) throw new Error('Name the signal');
+          return res.json({ ok: true, ...propSignal(room, { who: from, gm: false, signal: name, text: str(p.text, 500), code: str(p.code, 80), prop: 'device' }) });
         }
         case 'mood': return res.json({ ok: true, misses: await runCue(room, cleanCue({ actions: [{ type: 'lights.look', color: p.color, bri: p.bri ?? 70, fx: p.fx, fade: p.fade ?? 1, screen: p.screen !== false }] }, uid)) });
         case 'flash': return res.json({ ok: true, misses: await runCue(room, cleanCue({ actions: [{ type: 'lights.flash', color: p.color || '#ffffff', screen: p.screen !== false }] }, uid)) });
@@ -2660,6 +2948,58 @@ export function startServer(opts = {}) {
       if (typeof ack === 'function') ok(ack);
     }));
 
+    // ----- areas for the logic editor (GM only): Token enters area, Spawn NPC, Move token -----
+    socket.on('zone:add', gmOnly((p, ack) => {
+      const sc = myScene();
+      sc.zones ||= [];
+      if (sc.zones.length >= MAX_ZONES) throw new Error(`A scene can have ${MAX_ZONES} areas`);
+      const z = cleanZone({ ...p, id: undefined, name: p.name || `Area ${sc.zones.length + 1}` });
+      sc.zones.push(z);
+      sendScene(room); save(room); ok(ack, { id: z.id });
+    }));
+    socket.on('zone:update', gmOnly((p, ack) => {
+      const { sc, z } = findZone(room, p.id);
+      if (!z) throw new Error('That area has gone');
+      Object.assign(z, cleanZone(p, z));
+      sendScene(room); save(room); ok(ack);
+      if (sc) for (const s of room.sockets) if (s.data?.isGM) s.emit('logic:refs', logicRefs(room));
+    }));
+    socket.on('zone:delete', gmOnly((p, ack) => {
+      const { sc } = findZone(room, p.id);
+      if (!sc) throw new Error('That area has gone');
+      sc.zones = sc.zones.filter((x) => x.id !== p.id);
+      room.zoneSeen?.delete(p.id);
+      sendScene(room); save(room); ok(ack);
+    }));
+
+    // ----- roll requests: the GM asks someone to roll; the card in chat has a Roll button -----
+    socket.on('request:send', gmOnly(async (p, ack) => {
+      const expr = str(p.expr, 60).trim() || '1d100';
+      try { await rollExpression(expr, async () => 1); } catch { throw new Error(`Lantern can't roll “${expr}”: try something like 1d100 or 2d6+1`); }
+      const to = Array.isArray(p.to) ? p.to : [];
+      const r = postRequest(room, { to, expr, label: p.label, note: p.note, check: p.check, by: me().name, color: me().color });
+      ok(ack, { id: r.id });
+    }));
+    socket.on('request:roll', guard(async (p, ack) => {
+      const m = room.chat.find((x) => x.kind === 'request' && x.request?.id === p.id);
+      if (!m) throw new Error('That roll request has gone');
+      const r = m.request;
+      if (r.closed) throw new Error('That roll request is closed');
+      if (r.who.length ? !r.who.some((n) => n.toLowerCase() === me().name.toLowerCase()) : me().isGM) throw new Error('That roll isn’t for you');
+      if (r.answers[me().name]) throw new Error('You’ve rolled for that already');
+      const check = requestCheck(room, r, me().name);
+      const result = await rollExpression(r.expr, secureRoll);
+      const meta = { request: r.id, ...(check && { check: { type: check.type, target: check.target } }), ...(check?.sheetName && { sheetName: check.sheetName }), ...(r.note && { note: r.note }) };
+      postRoll(room, { kind: 'roll', from: me().name, color: me().color, isGM: me().isGM, label: r.label, meta, result, source: 'digital', visibility: 'all' }, me());
+      ok(ack, { total: result.total });
+    }));
+    socket.on('request:close', gmOnly((p, ack) => {
+      const m = room.chat.find((x) => x.kind === 'request' && x.request?.id === p.id);
+      if (!m) throw new Error('That roll request has gone');
+      m.request.closed = true;
+      patchChat(room, m); save(room); ok(ack);
+    }));
+
     socket.on('ping', guard((p) => {
       const where = sceneOf(room, me()).id;
       const ping = { x: num(p.x), y: num(p.y), color: me().color, name: me().name };
@@ -2682,6 +3022,7 @@ export function startServer(opts = {}) {
       const s = room.sheets.find((x) => x.id === p.id);
       if (!s) throw new Error('No such sheet');
       if (!canEditSheet(s, me())) throw new Error("You can't edit that sheet");
+      const health = healthOf(s.system, s.data);
       if ('data' in p) s.data = cleanSheetData(p.data);
       if ('shared' in p) s.shared = !!p.shared;
       if (me().isGM && typeof p.owner === 'string') s.owner = cleanName(p.owner);
@@ -2692,6 +3033,7 @@ export function startServer(opts = {}) {
         sendScene(room);
       }
       sendSheets(room); save(room); ok(ack, { updated: s.updated });
+      if ('data' in p) sheetHealthChanged(room, s, health);
     }));
     // Call of Cthulhu development phase: roll for every ticked skill, raise the ones that improve, clear the ticks
     socket.on('sheet:develop', guard(async (p, ack) => {
@@ -3448,6 +3790,7 @@ export function startServer(opts = {}) {
       ok(ack);
     }));
     socket.on('logic:reset', gmOnly((p, ack) => { logic.resetEvents(room); ok(ack); }));
+    socket.on('logic:cancel', gmOnly((p, ack) => { logic.cancel(room, str(p.id, 40)); ok(ack); }));
     // a chat command (/pull lever) that isn't one of Lantern's own: the GM's flows may be listening
     socket.on('chat:command', guard((p, ack) => {
       const text = str(p.text, 300).replace(/^\//, '').trim();

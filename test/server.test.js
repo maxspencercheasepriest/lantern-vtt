@@ -1634,6 +1634,78 @@ test('logic flows: GM only, deploy, a roll and a chat command set them off, play
   } finally { gm.close(); pl.close(); }
 });
 
+test('logic phase 2: areas, spawning NPCs, roll requests, character changes, signals and going down', async () => {
+  const gm = client(), pl = client();
+  try {
+    await emit(gm, 'join', { room: 'logic2', name: 'Flick', gmPassword: 'secret' });
+    await emit(pl, 'join', { room: 'logic2', name: 'Portia' });
+    await emit(gm, 'settings:update', { ruleset: 'coc7' });
+    const sh = await emit(pl, 'sheet:create', { system: 'coc7', data: { name: 'Portia Vale', hp: 9, san: 50, gear: 'torch' } });
+    const tok = await emit(pl, 'token:from-sheet', { sheetId: sh.id, x: 0, y: 0 });
+    assert.ok(tok.ok);
+    // an area: GM only, players' scenes never carry it
+    assert.match((await emit(pl, 'zone:add', { x: 0, y: 0, w: 100, h: 100 })).error, /GM only/);
+    const zone = await emit(gm, 'zone:add', { x: 700, y: 700, w: 420, h: 420, name: 'Cellar' });
+    assert.ok(zone.ok);
+    const plScene = await next(pl, 'scene');
+    assert.deepEqual(plScene.zones, []);
+    const npc = await emit(gm, 'npcs:save', { npc: { name: 'Ghoul', system: 'coc7', data: { name: 'Ghoul', hp: 13 } } });
+    const flows = [{ id: 'f', name: 'Cellar', nodes: [
+      { id: 'in', type: 't.zone', cfg: { zone: zone.id, event: 'enter', tokens: 'players' }, wires: [['spawn']] },
+      { id: 'spawn', type: 'a.spawn', cfg: { npc: npc.id, zone: zone.id, count: 2 }, wires: [['ask']] },
+      { id: 'ask', type: 'a.request', cfg: { to: 'trigger', label: 'Sanity', dice: '1d100', check: 'sheet', target: 'Sanity' }, wires: [['lose'], []] },
+      { id: 'lose', type: 'a.sheet', cfg: { act: 'add', field: 'Sanity', value: '-1' }, wires: [['give']] },
+      { id: 'give', type: 'a.sheet', cfg: { act: 'give', value: 'ghoul tooth' }, wires: [[]] },
+      { id: 'sig', type: 't.signal', cfg: { name: 'keypad' }, wires: [['pw']] },
+      { id: 'pw', type: 'c.password', cfg: { password: '1234' }, wires: [['yes'], ['no']] },
+      { id: 'yes', type: 'a.reply', cfg: { text: 'Click.', unlock: true }, wires: [[]] },
+      { id: 'no', type: 'a.reply', cfg: { text: 'Bzzt.' }, wires: [[]] },
+      { id: 'dn', type: 't.down', cfg: { event: 'either', tokens: 'players' }, wires: [['rip']] },
+      { id: 'rip', type: 'a.chat', cfg: { text: '{who} goes down', to: 'all' }, wires: [[]] },
+    ] }];
+    assert.ok((await emit(gm, 'logic:deploy', { flows })).nodes === 11);
+    // walk in: two ghouls appear in the cellar, and a Sanity roll card comes to the player
+    const card = new Promise((r) => pl.on('chat', (m) => m.kind === 'request' && r(m)));
+    await emit(pl, 'token:move', { id: tok.id, x: 840, y: 840, final: true });
+    const req = await card;
+    assert.equal(req.request.label, 'Sanity');
+    assert.deepEqual(req.to, ['Portia']);
+    const got = await emit(gm, 'logic:get', {});
+    assert.equal(got.state.waiting[0].what, 'Waiting for a roll');
+    // roll it from the card: checked against the sheet's Sanity, then the flow takes a point and gives a tooth
+    const patched = new Promise((r) => pl.on('chat:patch', r));
+    const sheetsAfter = new Promise((r) => pl.on('sheets', (list) => { const s = list.find((x) => x.id === sh.id); if (s?.data.gear?.includes('ghoul tooth')) r(s); }));
+    const rolled = await emit(pl, 'request:roll', { id: req.request.id });
+    assert.ok(rolled.ok);
+    const p = await patched;
+    assert.equal(p.request.answers.Portia.total, rolled.total);
+    assert.equal(p.request.answers.Portia.passed, rolled.total <= 50);
+    assert.match((await emit(pl, 'request:roll', { id: req.request.id })).error, /closed|already/);
+    const s = await sheetsAfter;
+    assert.equal(s.data.san, 49);
+    const sc = await emit(gm, 'logic:get', {});
+    assert.equal(sc.state.waiting.length, 0);
+    // a gadget (or a prop) sends a code: the Password node checks it on the server
+    const info = await emit(gm, 'device:info', {});
+    const post = (body) => fetch(`${URL}/api/device/logic2?key=${info.keys.control}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    assert.deepEqual((await post({ action: 'signal', name: 'keypad', code: '1234' })).reply, { text: 'Click.', unlock: true });
+    assert.deepEqual((await post({ action: 'signal', name: 'keypad', code: '0000' })).reply, { text: 'Bzzt.', unlock: false });
+    assert.equal((await post({ action: 'signal', name: 'nothing here' })).fired, 0);
+    // the GM's roll request by hand
+    assert.match((await emit(gm, 'request:send', { label: 'Luck', expr: 'banana' })).error, /can't roll/);
+    assert.ok((await emit(gm, 'request:send', { label: 'Luck', expr: '1d100', to: ['Portia'], check: { type: 'le', value: '60' } })).ok);
+    // hit points run out: the character goes down
+    const down = new Promise((r) => pl.on('chat', (m) => m.text === 'Portia goes down' && r(m)));
+    const cur = (await emit(gm, 'logic:get', {})) && s.data;
+    await emit(pl, 'sheet:update', { id: sh.id, data: { ...cur, hp: 0 } });
+    await down;
+    // the GM saw the spawned ghouls, each with a sheet
+    const gmScene = await new Promise((r) => { gm.once('scene', r); emit(gm, 'zone:update', { id: zone.id, name: 'Dark cellar' }); });
+    assert.equal(gmScene.tokens.filter((t) => /^Ghoul/.test(t.label)).length, 2);
+    assert.equal(gmScene.zones[0].name, 'Dark cellar');
+  } finally { gm.close(); pl.close(); }
+});
+
 test('investigation boards: shared and GM boards, hidden evidence, string nobody checks', async () => {
   const gm = client(), pl = client();
   try {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NODES, cleanNode, cleanFlows, cleanLogic, outsOf, outLabels, switchOut, pickWeighted, fillText, applyVar, passed, summaryOf, missingOf, powersOf, LIMITS } from '../shared/logic.js';
+import { NODES, hasInput, cleanNode, cleanFlows, cleanLogic, outsOf, outLabels, switchOut, pickWeighted, fillText, applyVar, passed, summaryOf, missingOf, powersOf, LIMITS } from '../shared/logic.js';
 import { createLogic } from '../logic.js';
 import { TEMPLATES } from '../shared/logic-templates.js';
 
@@ -11,8 +11,8 @@ test('every node type cleans from nothing and says what it is', () => {
     const n = cleanNode({ type });
     assert.equal(n.type, type);
     assert.ok(def.label && def.about, type);
-    assert.ok(outsOf(n) >= 1, type);
-    assert.equal(n.wires.length, def.kind === 'trigger' ? 1 : outsOf(n), type);
+    assert.ok(outsOf(n) >= (def.outs === 0 ? 0 : 1), type);
+    assert.equal(n.wires.length, hasInput(type) ? outsOf(n) : 1, type);
     assert.equal(typeof summaryOf(n), 'string');
   }
 });
@@ -77,14 +77,15 @@ test('saved state cleans, and keeps waits for a restart', () => {
 function rig(flows, extra = {}) {
   let t = 1_000_000;
   const did = [];
+  const msgs = [];
   const sent = [];
   const room = { id: 'r', sockets: new Set([{ data: { name: 'Ada' } }]), logic: cleanLogic({}) };
   const logic = createLogic({
-    act: (r, n, msg, ctx) => { did.push([n.type, n.type === 'a.chat' ? ctx.fill(n.cfg.text) : n.cfg]); return extra.miss; },
-    toGMs: (r, e, d) => sent.push([e, d]), now: () => t, random: () => extra.random ?? 0.1,
+    act: (r, n, msg, ctx) => { did.push([n.type, n.type === 'a.chat' ? ctx.fill(n.cfg.text) : n.cfg]); msgs.push(msg); return extra.act ? extra.act(n, msg, ctx) : extra.miss; },
+    toGMs: (r, e, d) => sent.push([e, d]), now: () => t, random: () => extra.random ?? 0.1, findSheet: extra.findSheet,
   });
   logic.deploy(room, flows);
-  return { room, logic, did, sent, advance: (ms) => { t += ms; logic.tick(room); }, setT: (v) => { t = v; } };
+  return { room, logic, did, msgs, sent, advance: (ms) => { t += ms; logic.tick(room); }, setT: (v) => { t = v; } };
 }
 
 test('the cursed door: a trigger, a condition on a variable, then actions in order', () => {
@@ -203,4 +204,171 @@ test('the templates are valid flows', () => {
     assert.ok(fl.nodes.length >= 2, t.name);
     for (const n of t.flow.nodes) assert.deepEqual(fl.nodes.find((x) => x.id === n.id).wires.flat().sort(), (n.wires || []).flat().sort(), `${t.name}: ${n.id}`);
   }
+});
+
+// ---------- phase 2 ----------
+import { findField, setField, hasItem, giveItem, takeItem, healthOf } from '../shared/logic-sheets.js';
+import { wantMatches, passwordMatches, subOuts } from '../shared/logic.js';
+
+test('character values are found by the names a GM would use, in any game', () => {
+  const coc = { name: 'Ada', hp: 11, san: 55, chars: { STR: 60, DEX: 70 }, skills: [{ name: 'Spot Hidden', value: 45 }], gear: 'torch, brass key\nrevolver' };
+  assert.equal(findField(coc, 'Sanity').value, 55);
+  assert.equal(findField(coc, 'HP').value, 11);
+  assert.equal(findField(coc, 'dex').value, 70);
+  assert.equal(findField(coc, 'spot hidden').value, 45);
+  assert.equal(findField(coc, 'Cthulhu Mythos'), null);
+  const trav = { chars: { STR: { max: 7, cur: 7 }, DEX: { max: 8, cur: 0 }, END: { max: 6, cur: 0 } } };
+  assert.equal(findField(trav, 'STR').value, 7);
+  assert.equal(setField(trav, 'END', 'add', 2).data.chars.END.cur, 2);
+  assert.equal(healthOf('traveller', trav).down, true);
+  const dnd = { hp: 3, hpMax: 12, abilities: { str: 14 }, skills: { perception: 4 }, equipment: 'rope' };
+  assert.equal(setField(dnd, 'HP', 'add', -5).after, -2);
+  assert.equal(healthOf('dnd5e', setField(dnd, 'HP', 'add', -5).data).down, true);
+  assert.equal(findField(dnd, 'Perception').value, 4);
+  assert.throws(() => setField(dnd, 'Luck', 'add', 1), /isn’t on that sheet/);
+  assert.equal(hasItem(coc, 'Brass Key'), true);
+  assert.equal(hasItem(coc, 'crowbar'), false);
+  assert.equal(hasItem(giveItem(coc, 'crowbar'), 'crowbar'), true);
+  const taken = takeItem(coc, 'brass key');
+  assert.equal(hasItem(taken, 'brass key'), false);
+  assert.equal(hasItem(taken, 'torch'), true);
+  assert.equal(takeItem(coc, 'elder sign'), null);
+  assert.equal(hasItem(giveItem({ items: [{ name: 'Rope', bonus: 1 }] }, 'Walkie-talkie'), 'walkie'), true);
+  assert.equal(healthOf('swade', { wounds: 4 }).down, true);
+});
+
+test('passwords, Wait for and subflow outputs', () => {
+  assert.equal(passwordMatches('Open Sesame', 'open  sesame'), true);
+  assert.equal(passwordMatches('Open Sesame', 'open sesame', 'exact'), false);
+  assert.equal(passwordMatches('', ''), false);
+  assert.equal(wantMatches({ on: 'roll', label: 'luck', zone: '', door: '', who: 'Ada' }, 'roll', { who: 'ada', roll: { label: 'Luck check' } }), true);
+  assert.equal(wantMatches({ on: 'roll', label: 'luck', zone: '', door: '', who: 'Ada' }, 'roll', { who: 'Bo', roll: { label: 'Luck' } }), false);
+  assert.equal(wantMatches({ on: 'zone', label: '', zone: 'z1', door: '', who: '' }, 'zone', { zone: { id: 'z1' }, event: 'enter' }), true);
+  assert.equal(subOuts({ nodes: [{ type: 's.out', cfg: { port: 3 } }] }), 3);
+  // subflow-only nodes can't sit on a normal tab, triggers can't sit in a subflow
+  const [plain, sub] = cleanFlows([{ id: 'a', nodes: [{ type: 's.in' }, { type: 't.button' }] }, { id: 'b', sub: true, params: ['depth', 'de@pth'], nodes: [{ type: 't.button' }, { type: 's.in' }] }]);
+  assert.deepEqual(plain.nodes.map((n) => n.type), ['t.button']);
+  assert.deepEqual(sub.nodes.map((n) => n.type), ['s.in']);
+  assert.deepEqual(sub.params, ['depth']);
+});
+
+test('areas, going down and prop signals set flows off; a password checks the code', () => {
+  const flows = [{ id: 'f', nodes: [
+    node('z', 't.zone', { zone: 'z1', event: 'enter', tokens: 'players' }, [['say']]),
+    node('say', 'a.chat', { text: '{token} steps into {zone}' }),
+    node('d', 't.down', { event: 'either', tokens: 'players' }, [['rip']]),
+    node('rip', 'a.chat', { text: '{who} falls' }),
+    node('s', 't.signal', { name: 'vault keypad' }, [['pw']]),
+    node('pw', 'c.password', { password: '1234' }, [['open'], ['no']]),
+    node('open', 'a.reply', { text: 'Click', unlock: true }), node('no', 'a.reply', { text: 'Wrong' }),
+  ] }];
+  const r = rig(flows);
+  assert.equal(r.logic.fire(r.room, 'zone', { who: 'Ada', token: { label: 'Ada', npc: false }, zone: { id: 'z1', name: 'the crypt' }, event: 'enter' }), 1);
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'Ada steps into the crypt']);
+  assert.equal(r.logic.fire(r.room, 'zone', { token: { label: 'Ghoul', npc: true }, zone: { id: 'z1' }, event: 'enter' }), 0);
+  assert.equal(r.logic.fire(r.room, 'zone', { token: { label: 'Ada' }, zone: { id: 'z1' }, event: 'leave' }), 0);
+  assert.equal(r.logic.fire(r.room, 'down', { who: 'Ada', event: 'dies', npc: false }), 1);
+  assert.equal(r.logic.fire(r.room, 'down', { who: '', event: 'down', npc: true }), 0);
+  r.logic.fire(r.room, 'signal', { who: 'Ada', signal: 'Vault Keypad', code: '1234', signalId: 'x' });
+  assert.equal(r.did.at(-1)[1].text, 'Click');
+  r.logic.fire(r.room, 'signal', { who: 'Ada', signal: 'vault keypad', code: '9', signalId: 'y' });
+  assert.equal(r.did.at(-1)[1].text, 'Wrong');
+});
+
+test('character nodes read the sheet the engine is given', () => {
+  const sheet = { data: { name: 'Ada', san: 20, gear: 'brass key' } };
+  const flows = [{ id: 'f', nodes: [
+    node('b', 't.button', {}, [['v']]),
+    node('v', 'c.attr', { field: 'Sanity', rules: [{ op: 'lt', value: '30' }], otherwise: true }, [['k'], ['fine']]),
+    node('k', 'c.item', { item: 'Brass key' }, [['has'], ['hasnt']]),
+    node('has', 'a.chat', { text: 'unlocks it' }), node('hasnt', 'a.chat', { text: 'no key' }), node('fine', 'a.chat', { text: 'fine' }),
+  ] }];
+  const r = rig(flows, { findSheet: (room, msg) => (msg.who === 'Ada' ? sheet : null) });
+  r.logic.fire(r.room, 'button', { node: 'b', who: 'Ada' });
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'unlocks it']);
+  sheet.data.san = 50;
+  r.logic.fire(r.room, 'button', { node: 'b', who: 'Ada' });
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'fine']);
+});
+
+test('a roll request waits for each person, and gives up on the bottom way out', () => {
+  const flows = [{ id: 'f', nodes: [
+    node('b', 't.button', {}, [['req']]),
+    node('req', 'a.request', { to: 'all', label: 'Sanity', timeout: 30 }, [['got'], ['none']]),
+    node('got', 'a.chat', { text: '{who} rolled {total}' }), node('none', 'a.chat', { text: 'missing' }),
+  ] }];
+  const r = rig(flows, { act: (n) => (n.type === 'a.request' ? { wait: { kind: 'roll', request: 'rq1', need: ['Ada', 'Bo'], until: 1_000_000 + 30_000 } } : undefined) });
+  r.logic.fire(r.room, 'button', { node: 'b' });
+  assert.equal(r.room.logic.waits[0].kind, 'roll');
+  assert.equal(r.logic.stateFor(r.room).waiting[0].what, 'Waiting for a roll');
+  assert.equal(r.logic.answered(r.room, 'rq1', 'Ada', { total: 42 }), true);
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'Ada rolled 42']);
+  assert.deepEqual(r.room.logic.waits[0].need, ['Bo']);
+  r.advance(31_000);
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'missing']);
+  assert.deepEqual(r.msgs.at(-1).missing, ['Bo']);
+  assert.equal(r.room.logic.waits.length, 0);
+});
+
+test('Wait for holds a run until the next thing happens; the GM can cancel waits', () => {
+  const flows = [{ id: 'f', nodes: [
+    node('c', 't.command', { command: 'search' }, [['w']]),
+    node('w', 'f.wait', { on: 'roll', label: 'Spot', same: true, timeout: 60 }, [['found'], ['bored']]),
+    node('found', 'a.chat', { text: '{who} found it with {total}' }), node('bored', 'a.chat', { text: 'gave up' }),
+  ] }];
+  const r = rig(flows);
+  r.logic.fire(r.room, 'command', { who: 'Ada', command: 'search' });
+  assert.equal(r.room.logic.waits.length, 1);
+  r.logic.fire(r.room, 'roll', { who: 'Bo', roll: { total: 3, label: 'Spot Hidden' } }); // someone else
+  assert.equal(r.did.length, 0);
+  r.logic.fire(r.room, 'roll', { who: 'Ada', roll: { total: 12, label: 'Spot Hidden' } });
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'Ada found it with 12']);
+  r.logic.fire(r.room, 'command', { who: 'Ada', command: 'search' });
+  const id = r.room.logic.waits[0].id;
+  r.logic.cancel(r.room, id);
+  assert.equal(r.room.logic.waits.length, 0);
+  r.advance(61_000);
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'Ada found it with 12']); // nothing more
+});
+
+test('links, subflows with settings, and catch', () => {
+  const flows = [
+    { id: 'a', nodes: [
+      node('b', 't.button', {}, [['out']]), node('out', 'l.out', { name: 'alarm' }),
+      node('b2', 't.button', {}, [['copy']]),
+      node('copy', 'sub', { sub: 'S', values: { what: '{who}' } }, [['one'], ['two']]),
+      node('one', 'a.chat', { text: 'one {var:what}' }), node('two', 'a.chat', { text: 'two {var:what}' }),
+      node('b3', 't.button', {}, [['bad']]), node('bad', 'a.handout', { handout: 'gone' }),
+      node('catch', 'f.catch', {}, [['oops']]), node('oops', 'a.chat', { text: 'caught: {text}' }),
+    ] },
+    { id: 'c', nodes: [node('in', 'l.in', { name: 'Alarm' }, [['bell']]), node('bell', 'a.chat', { text: 'bell' })] },
+    { id: 'S', sub: true, params: ['what'], nodes: [
+      node('si', 's.in', {}, [['ch']]),
+      node('ch', 'c.chance', { percent: 50 }, [['o2'], ['o1']]),
+      node('o1', 's.out', { port: 1 }), node('o2', 's.out', { port: 2 }),
+    ] },
+  ];
+  const r = rig(flows, { act: (n) => (n.type === 'a.handout' ? 'That handout has gone' : undefined) });
+  r.logic.fire(r.room, 'button', { node: 'b' });
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'bell']);
+  r.logic.fire(r.room, 'button', { node: 'b2', who: 'Ada' }); // random 0.1 < 50% → port 0 → output 2
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'two Ada']);
+  r.logic.fire(r.room, 'button', { node: 'b3' });
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'caught: That handout has gone']);
+  // subflow tabs never fire by themselves, and a copy's ways out follow its subflow
+  assert.equal(r.room.logic.flows[0].nodes.find((n) => n.id === 'copy').cfg.outs, 2);
+});
+
+test('a wait inside a subflow comes back after a restart', () => {
+  const flows = [
+    { id: 'a', nodes: [node('b', 't.button', {}, [['copy']]), node('copy', 'sub', { sub: 'S' }, [['done']]), node('done', 'a.chat', { text: 'done' })] },
+    { id: 'S', sub: true, nodes: [node('si', 's.in', {}, [['d']]), node('d', 'f.delay', { seconds: 5 }, [['o']]), node('o', 's.out', { port: 1 })] },
+  ];
+  const r = rig(flows);
+  r.logic.fire(r.room, 'button', { node: 'b' });
+  assert.equal(r.room.logic.waits[0].flow, 'a~copy');
+  r.room.logic = cleanLogic(JSON.parse(JSON.stringify(r.room.logic)));
+  delete r.room.logicRt;
+  r.advance(6000);
+  assert.deepEqual(r.did.at(-1), ['a.chat', 'done']);
 });

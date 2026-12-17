@@ -365,6 +365,15 @@ A **cue** is one key combo that changes several things at once: play a particula
 - The **Debug** panel at the bottom shows what ran and why; nodes show a count and their last result. **Variables and events** lets you see and change what's saved. **Export / Import** copies a flow as text.
 - **Templates**: *Cursed door*, *Session opener* and *Haunted room* to start from. Pick a door or a track where a node says *needs:*.
 
+Since 0.65.0:
+
+- **Areas**: the map's **Areas** tool (GM) draws named areas. The **Token enters or leaves an area** trigger fires when a token walks in or out ({zone} and {token} are filled in).
+- **Ask for a roll**: a card that asks a player (or everyone) to roll something, e.g. Sanity 1d100 under their Sanity. They press **Roll** on the card (GoDice work too, or just roll with the same label) and the card ticks off who has rolled. You can send one by hand from the Dice tab (**🎲 Ask for a roll…**), or from a flow with the **Ask for a roll** node, which goes on with the result once they've rolled (or the *no roll* way out if they don't in time).
+- **Characters**: check a value on a sheet (Sanity under 30, HP 0), check whether someone carries an item, change a value (−1d6 Sanity) or give and take items, and a **Character goes down** trigger (HP reaches 0, or the Hall of Heroes marks them fallen on lanternrpg.party).
+- **More actions**: spawn NPCs from Library ▸ NPCs into an area, show, hide, move or remove a token, map effects (explosion, fire, a magic circle), fill or empty a progress clock, roll on a random table. **Wait for** pauses until something happens (a roll, an event, a token in an area).
+- **Props and gadgets**: a prop can call `lantern.signal('name', {text, code})` and the **Signal** trigger picks it up; **Password** checks a code and **Answer the prop** sends words back (and can open a keypad, so the code is never in the prop's page). The prop maker has a Signal block and a keypad option for it. The device API takes `{action: 'signal'}` too.
+- **Subflows, links and catch**, as in Node-RED: **＋ Subflow** makes a reusable group of nodes with its own settings, dropped onto any flow as one box; **Link out** / **Link in** jump between tabs; **Catch** starts when something on its tab goes wrong. The **Waiting** panel lists everything a flow is waiting on, with Cancel.
+
 Limits keep a broken flow from running away: 500 steps per trigger, 20 actions a second, 50 waits at once. Players never see your flows.
 
 ## Rulesets

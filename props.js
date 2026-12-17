@@ -239,6 +239,12 @@ function helperSource(boot) {
     // 'weapon', 'cyberware' or 'gear'. Resolves to { ok, name, money, currency, short }
     // or { ok: false, reason: 'nosheet' } if they haven't got a character.
     buy: function (items) { return post('/buy', { items: items }); },
+    // tell the GM's logic editor something happened here (a Prop signal trigger): lantern.signal('vault keypad', { code: '1234' })
+    // resolves to { fired, reply: { text, unlock } | null }; a code is checked on the server (the Password node), never in the page
+    signal: function (name, extra) {
+      extra = extra || {};
+      return post('/signal', { name: String(name), text: extra.text == null ? '' : String(extra.text), code: extra.code == null ? '' : String(extra.code) });
+    },
   };
 })();`;
 }

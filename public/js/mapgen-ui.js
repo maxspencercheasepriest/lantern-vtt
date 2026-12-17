@@ -6,6 +6,7 @@ import { drawMap } from './mapgen-draw.js';
 import { playSiren } from './sounds.js';
 import { openSubsector } from './subsector-ui.js';
 import { openDeckPlan } from './deckplan-ui.js';
+import { openStationPlan } from './stationplan-ui.js';
 
 let socket;
 const P = 70; // pixels per square in the saved map
@@ -46,7 +47,7 @@ export function openGenerator() {
       <label class="check"><input type="checkbox" data-opt="security" checked> Wire it up for netrunning: the Thaw security console gets this building's doors, cameras, alarm and turrets</label>
       <label class="mg-name">Scene name <input data-opt="name" maxlength="60"></label>
       <button class="btn" data-act="make">Make the scene</button>
-      ${store.settings?.ruleset === 'traveller' ? '<p class="muted small">Traveller: for a starmap, <a href="#" data-act="subsector">make a subsector</a> instead; for the inside of a ship, <a href="#" data-act="deckplan">make deck plans</a>.</p>' : ''}
+      ${store.settings?.ruleset === 'traveller' ? '<p class="muted small">Traveller: for a starmap, <a href="#" data-act="subsector">make a subsector</a> instead; for the inside of a ship, <a href="#" data-act="deckplan">make deck plans</a>; for a station or a pirate base, <a href="#" data-act="station">draw one</a>.</p>' : ''}
       <p class="muted small" data-note="modern">Dots on the preview are security (only you see them): <span style="color:#4cf2ff">cameras</span>, <span style="color:#ffb43b">locks</span>, <span style="color:#ff3b3b">alarm</span>, <span style="color:#ff3bd4">turrets</span>.</p>
       <p class="muted small" data-note="1920s"><span style="color:#b07cff">Purple dashes</span> on the preview are secret doors (only you see them). Players see plain wall until you open one; after that it's an ordinary door.</p>
     </div>`;
@@ -105,6 +106,8 @@ export function openGenerator() {
   if (sub) sub.onclick = (e) => { e.preventDefault(); w.close(); openSubsector(); };
   const deck = body.querySelector('[data-act="deckplan"]');
   if (deck) deck.onclick = (e) => { e.preventDefault(); w.close(); openDeckPlan(); };
+  const stn = body.querySelector('[data-act="station"]');
+  if (stn) stn.onclick = (e) => { e.preventDefault(); w.close(); openStationPlan(); };
   kindButtons();
   render();
 }

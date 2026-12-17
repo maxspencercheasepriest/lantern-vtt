@@ -732,6 +732,21 @@ Traveller games also get **Deck plan…** in the scene bar, and a **🛠 Deck pl
 <td width="70%"><img src="docs/screenshots/traveller-deckplans.jpg" alt="The four decks of a mercenary cruiser"></td>
 </tr><tr><td><sub>The deck plan window.</sub></td><td><sub>A mercenary cruiser's four decks: crew, then lounge, turrets and the cutter bay, then the holds, then the drives.</sub></td></tr></table>
 
+#### Space stations and pirate bases
+
+**Station…** in the scene bar (Traveller games) draws a station or a pirate base the same way, level by level. Pick the kind and size:
+
+- **Highport**: a docking level (customs, freight office, warehouse, passenger lounge, airlocks with ships tied up, a small-craft bay), a concourse (bar, hotel, shops, clinic, broker's strongroom) and operations (station control, fusion plant, life support and hydroponics, security and cells).
+- **Orbital station**, **naval base** (fighter bays, magazine, barracks, the admiral's quarters, brig) and **scout base** (survey hangar, laboratory, data archive, mail relay).
+- **Pirate base**: caverns dug into an asteroid and joined by rough tunnels with pressure hatches: a hangar whose doors look like bare rock, a locked loot vault, a grog shop, bunkhouses, cells, a fighting pit, and the captain's bolt hole behind a **secret door** with an escape pod.
+
+Stations are an octagon round a central core with a ring corridor; the lift is in the same place on every level. Each level becomes its own scene with walls, sliding doors and fog; airlock, bay, cargo and hangar doors start locked. The GM note (**Notes ▸ Stations** or **Pirate bases**) lists every room by level, and for a pirate base its crew, captain, ships, what's in the vault, how it's hidden and the ways in. In the **Subsector…** window, a world's panel has a button for its station (a highport at an A or B starport, its naval or scout base if it has one) and, on a pirate haven, its pirate base: the same world always gets the same plan.
+
+<table><tr>
+<td width="50%"><img src="docs/screenshots/traveller-highport.jpg" alt="The docking level of a highport"></td>
+<td width="50%"><img src="docs/screenshots/traveller-pirate-base.jpg" alt="A pirate base dug into an asteroid"></td>
+</tr><tr><td><sub>A highport's docking level: four arms, three ships tied up, a small-craft bay.</sub></td><td><sub>A pirate base: the hidden hangar at the top, the bolt hole at the bottom right.</sub></td></tr></table>
+
 **A real subsector instead:** type a sector (the list fills in as you type, e.g. *Spinward Marches*), pick its subsector letter (A–P) and press **Load from Traveller Map**. Your browser asks [Traveller Map](https://travellermap.com), the fan-run atlas of the official Traveller setting, for that subsector's worlds there and then; nothing from it comes with Lantern. They're drawn in Lantern's own style, with the same world viewer and notes (plus each world's allegiance and the map's remarks), and the trade routes are Lantern's own guess. Traveller Map is a free, non-commercial fan site: please don't hammer it.
 
 ### Traveller NPCs and encounters

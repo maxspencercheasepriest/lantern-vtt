@@ -25,7 +25,41 @@ const FLOORS = {
   engineering: { base: '#30353a', kind: 'plate', line: '#262a2e', hazard: true },
   fuel: { base: '#15303d', kind: 'tank' },
   sensors: { base: '#1d2430', kind: 'circuit' },
+  // stations
+  hub: { base: '#5d6670', kind: 'tile', line: '#525a63', inlay: '#7fd0ff' },
+  plaza: { base: '#8a8170', kind: 'tile', line: '#7b7363', inlay: '#e0b860' },
+  control: { base: '#1f2a37', kind: 'carpet', speck: '#26334a' },
+  customs: { base: '#9aa2a8', kind: 'tile', line: '#868e94', hazard: true },
+  office: { base: '#3d3a46', kind: 'carpet', speck: '#45424f' },
+  shop: { base: '#a08a6a', kind: 'tile', line: '#8d785a' },
+  bar: { base: '#5a3c26', kind: 'planks' },
+  diner: { base: '#9c8f7e', kind: 'tile', line: '#8a7e6e' },
+  lobby: { base: '#4a3640', kind: 'carpet', speck: '#553f4a' },
+  hotel: { base: '#3e3a4a', kind: 'carpet', speck: '#474254' },
+  barracks: { base: '#3c4038', kind: 'plate', line: '#32362f' },
+  quarters: { base: '#433a33', kind: 'carpet', speck: '#4c4239' },
+  suite: { base: '#4a2f36', kind: 'carpet', speck: '#56363f' },
+  mess: { base: '#7d8288', kind: 'tile', line: '#6d7278' },
+  briefing: { base: '#2c3442', kind: 'carpet', speck: '#333c4c' },
+  security: { base: '#363c44', kind: 'plate', line: '#2c3139' },
+  power: { base: '#30353a', kind: 'plate', line: '#262a2e', hazard: true },
+  lifesupport: { base: '#2f3d3f', kind: 'plate', line: '#263234' },
+  hydro: { base: '#263a2b', kind: 'grate' },
+  comms: { base: '#1d2430', kind: 'circuit' },
+  lab: { base: '#d3dadd', kind: 'tile', line: '#bcc4c8' },
+  archive: { base: '#2f3440', kind: 'carpet', speck: '#363c49' },
+  washroom: { base: '#b6c3c8', kind: 'tile', line: '#9eacb2' },
+  range: { base: '#3a3d40', kind: 'plate', line: '#303336', hazard: true },
+  vault: { base: '#3b3d42', kind: 'plate', line: '#303237' },
+  magazine: { base: '#343a34', kind: 'plate', line: '#2a2f2a', hazard: true },
+  suits: { base: '#373d43', kind: 'plate', line: '#2c3136' },
+  hangar: { base: '#34393f', kind: 'plate', line: '#2a2f34', pad: true },
+  // pirate caverns (most are bare rock; fitted ones get plating)
+  bunks: { base: '#4a4239', kind: 'rock' }, boss: { base: '#4a2f36', kind: 'carpet', speck: '#56363f' },
+  bladders: { base: '#3f3a33', kind: 'rock' }, pit: { base: '#5a4a38', kind: 'rock' }, bolthole: { base: '#373d43', kind: 'plate', line: '#2c3136' },
 };
+/** On an asteroid, any room not listed here is bare rock floor in its own tint. */
+const FITTED = ['boss', 'vault', 'power', 'medical', 'office', 'bolthole', 'hangar'];
 const HULL = '#6f7a86', HULL_DARK = '#3f4852', HULL_LINE = '#8995a3';
 
 /** Render one deck to a new canvas. `labels`: write the room names on the floor. */
@@ -35,9 +69,11 @@ export function drawDeck(L, P = 70, { labels = true } = {}) {
   const g = c.getContext('2d');
   const r = rng((L.seed * 7919 + L.deck * 131 + 5) >>> 0);
   space(g, c.width, c.height, r);
-  hullShape(g, L, P);
+  if (L.kind === 'station') stationHull(g, L, P, r);
+  else if (L.kind === 'asteroid') rockShape(g, L, P, r);
+  else hullShape(g, L, P);
   L.rooms.forEach((rm, i) => floor(g, L, i, rm, P, r));
-  const ground = ['stairs'];
+  const ground = ['stairs', 'mat', 'hydro', 'fountain'];
   for (const o of L.objects.filter((o) => ground.includes(o.type))) object(g, o, P, r);
   for (const o of L.objects.filter((o) => !ground.includes(o.type))) { shadow(g, o, P); object(g, o, P, r); }
   walls(g, L, P);
@@ -131,6 +167,118 @@ function hullShape(g, L, P) {
   g.lineWidth = P * 0.06; g.strokeStyle = '#a7b2bf'; outline(); g.stroke();
 }
 
+// ---------- stations ----------
+/** A station: solar wings off the corners, the hull plating round every room, ships tied up at the airlocks. */
+function stationHull(g, L, P, r) {
+  const { x: sx, y: sy, w: sw } = L.ship;
+  const cx = (sx + sw / 2) * P, cy = (sy + sw / 2) * P;
+  // solar wings on the diagonals, on every level (they're the same structure seen at that height)
+  g.save(); g.translate(cx, cy);
+  for (let k = 0; k < 4; k++) {
+    g.save(); g.rotate(Math.PI / 4 + k * Math.PI / 2);
+    const from = sw * 0.47 * P, len = Math.min(L.cols, L.rows) * 0.5 * P - from - P * 0.6, wid = P * 2.2;
+    g.fillStyle = '#59636e'; g.fillRect(from - P * 0.4, -P * 0.18, len + P * 0.4, P * 0.36); // the truss
+    for (let s = 0; s < 2; s++) {
+      const y0 = s ? P * 0.3 : -P * 0.3 - wid;
+      const pg = g.createLinearGradient(0, y0, 0, y0 + wid);
+      pg.addColorStop(0, '#1f3a6e'); pg.addColorStop(1, '#14284d');
+      g.fillStyle = pg; g.fillRect(from + P * 0.6, y0, len - P * 0.6, wid);
+      g.strokeStyle = 'rgba(150,190,255,0.35)'; g.lineWidth = 1;
+      for (let x = from + P * 0.6; x <= from + len; x += P * 0.5) { g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + wid); g.stroke(); }
+      for (let y = y0; y <= y0 + wid; y += P * 0.55) { g.beginPath(); g.moveTo(from + P * 0.6, y); g.lineTo(from + len, y); g.stroke(); }
+      g.strokeStyle = '#8b97a4'; g.lineWidth = P * 0.04; g.strokeRect(from + P * 0.6, y0, len - P * 0.6, wid);
+    }
+    g.restore();
+  }
+  g.restore();
+  // docked ships outside the airlocks
+  for (const d of L.docked || []) dockedShip(g, d, P, r);
+  // the hull: every floor square, padded out, in two tones so it reads as a rim
+  const cellsIn = [];
+  for (let y = 0; y < L.rows; y++) for (let x = 0; x < L.cols; x++) if (L.grid[y][x] >= 0) cellsIn.push([x, y]);
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = P * 0.6;
+  g.fillStyle = '#3f4852';
+  for (const [x, y] of cellsIn) g.fillRect((x - 0.45) * P, (y - 0.45) * P, P * 1.9, P * 1.9);
+  g.restore();
+  g.fillStyle = '#6f7a86';
+  for (const [x, y] of cellsIn) g.fillRect((x - 0.3) * P, (y - 0.3) * P, P * 1.6, P * 1.6);
+  // marker lights round the rim
+  for (const [x, y] of cellsIn) {
+    if ((x * 31 + y * 17) % 23) continue;
+    const open = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => (L.grid[y + dy]?.[x + dx] ?? -1) < 0);
+    if (!open) continue;
+    const lx = (x + 0.5 + open[0] * 0.75) * P, ly = (y + 0.5 + open[1] * 0.75) * P;
+    const lg = g.createRadialGradient(lx, ly, 0, lx, ly, P * 0.3);
+    lg.addColorStop(0, (x + y) % 2 ? 'rgba(255,80,70,0.9)' : 'rgba(120,255,160,0.9)'); lg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = lg; g.fillRect(lx - P * 0.3, ly - P * 0.3, P * 0.6, P * 0.6);
+  }
+}
+
+/** A ship tied up at a station: nose out, its airlock against the station's. */
+function dockedShip(g, d, P, r) {
+  g.save();
+  g.translate(d.x * P, d.y * P);
+  g.rotate((d.dir || 0) * Math.PI / 180);
+  const len = d.len * P, wid = len * 0.5;
+  // engines' glow at the far end (pointing away from the station = up in this frame is the nose)
+  g.fillStyle = '#7d8995'; g.strokeStyle = '#2a3038'; g.lineWidth = P * 0.06;
+  g.beginPath(); g.moveTo(0, -len / 2);
+  g.bezierCurveTo(wid * 0.55, -len * 0.3, wid * 0.55, len * 0.2, wid * 0.42, len / 2);
+  g.lineTo(-wid * 0.42, len / 2);
+  g.bezierCurveTo(-wid * 0.55, len * 0.2, -wid * 0.55, -len * 0.3, 0, -len / 2);
+  g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(30,36,44,0.4)'; g.lineWidth = 1;
+  for (let y = -len * 0.3; y < len / 2; y += P * 0.6) { g.beginPath(); g.moveTo(-wid * 0.5, y); g.lineTo(wid * 0.5, y); g.stroke(); }
+  g.fillStyle = '#2a4a66'; g.beginPath(); g.ellipse(0, -len * 0.3, wid * 0.16, len * 0.08, 0, 0, Math.PI * 2); g.fill();
+  for (const s of [-1, 1]) { g.fillStyle = '#4a545e'; g.fillRect(s * wid * 0.55 - P * 0.3, -len * 0.05, P * 0.6, len * 0.35); }
+  // a boarding tube to the station
+  g.fillStyle = '#c9c2ae'; g.fillRect(-P * 0.45, len / 2 - P * 0.1, P * 0.9, P * 0.75);
+  g.rotate(-(d.dir || 0) * Math.PI / 180); // the name reads upright
+  if (d.name) {
+    g.font = `700 ${Math.round(P * 0.26)}px "Segoe UI", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 3; g.strokeText(d.name.toUpperCase(), 0, 0); g.fillStyle = '#e9eefc'; g.fillText(d.name.toUpperCase(), 0, 0);
+  }
+  g.restore();
+}
+
+// ---------- asteroids ----------
+/** The rock a pirate base is dug into: a lumpy grey-brown mass with craters, lit from the top left. */
+function rockShape(g, L, P, r) {
+  const rock = L.rock || [];
+  const solid = (x, y) => rock[y]?.[x] === '1' || (L.grid[y]?.[x] ?? -1) >= 0;
+  const cellsIn = [];
+  for (let y = 0; y < L.rows; y++) for (let x = 0; x < L.cols; x++) if (solid(x, y)) cellsIn.push([x, y]);
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = P;
+  g.fillStyle = '#3d3832';
+  for (const [x, y] of cellsIn) { g.beginPath(); g.arc((x + 0.5) * P, (y + 0.5) * P, P * 0.85, 0, Math.PI * 2); g.fill(); }
+  g.restore();
+  const { x: bx, y: by, w: bw, h: bh } = L.ship;
+  const light = g.createLinearGradient(bx * P, by * P, (bx + bw) * P, (by + bh) * P);
+  light.addColorStop(0, '#6e665b'); light.addColorStop(0.55, '#4b453d'); light.addColorStop(1, '#2a2622');
+  g.fillStyle = light;
+  for (const [x, y] of cellsIn) { g.beginPath(); g.arc((x + 0.5) * P, (y + 0.5) * P, P * 0.72, 0, Math.PI * 2); g.fill(); }
+  // texture: lumps, then craters
+  for (let k = 0; k < cellsIn.length * 1.5; k++) {
+    const [x, y] = cellsIn[Math.floor(r() * cellsIn.length)];
+    const px = (x + r()) * P, py = (y + r()) * P, pr = P * (0.3 + r() * 0.9);
+    const lg = g.createRadialGradient(px - pr * 0.3, py - pr * 0.3, 0, px, py, pr);
+    lg.addColorStop(0, r() < 0.5 ? 'rgba(255,240,220,0.08)' : 'rgba(0,0,0,0.14)'); lg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = lg; g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+  }
+  for (let k = 0; k < cellsIn.length / 25; k++) {
+    const [x, y] = cellsIn[Math.floor(r() * cellsIn.length)];
+    const px = (x + 0.5) * P, py = (y + 0.5) * P, cr = P * (0.4 + r() * 1.4);
+    g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.ellipse(px, py, cr, cr * 0.85, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,235,205,0.14)'; g.lineWidth = P * 0.08; g.beginPath(); g.arc(px, py, cr, Math.PI * 0.1, Math.PI * 1.0); g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(px, py, cr, Math.PI * 1.1, Math.PI * 2); g.stroke();
+  }
+}
+function rockTint(hex) { // a room's colour mixed into bare stone
+  const n = parseInt(hex.slice(1), 16), m = 0x4a4038;
+  const mix = (sh) => Math.round(((n >> sh) & 255) * 0.3 + ((m >> sh) & 255) * 0.7);
+  return `#${((mix(16) << 16) | (mix(8) << 8) | mix(0)).toString(16).padStart(6, '0')}`;
+}
+
 // ---------- floors ----------
 function cellsOf(L, i) {
   const out = [];
@@ -139,7 +287,8 @@ function cellsOf(L, i) {
 }
 
 function floor(g, L, i, rm, P, r) {
-  const f = FLOORS[rm.role] || FLOORS.store;
+  let f = FLOORS[rm.role] || FLOORS.store;
+  if (L.kind === 'asteroid' && !FITTED.includes(rm.role)) f = { base: f.kind === 'rock' ? f.base : rockTint(f.base), kind: 'rock', tunnel: rm.role === 'corridor' };
   const cells = cellsOf(L, i);
   if (!cells.length) return;
   g.save();
@@ -191,6 +340,39 @@ function floor(g, L, i, rm, P, r) {
       g.stroke();
     }
   }
+  else if (f.kind === 'planks') {
+    for (let y = y0, k = 0; y < y0 + h; y += P / 4, k++) {
+      g.fillStyle = k % 2 ? '#5f4029' : '#553923'; g.fillRect(x0, y, w, P / 4);
+      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke();
+      for (let x = x0 + ((k * 37) % 3) * P * 0.4; x < x0 + w; x += P * 1.2) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + P / 4); g.stroke(); }
+    }
+  } else if (f.kind === 'rock') {
+    // bare stone: blotches, grit and scratches from tools, darker for tunnels
+    const at = () => { const [cx, cy] = cells[Math.floor(r() * cells.length)]; return [(cx + r()) * P, (cy + r()) * P]; };
+    for (let k = 0; k < cells.length * 2; k++) {
+      const [bx, by] = at(), br = P * (0.2 + r() * 0.6);
+      const bg = g.createRadialGradient(bx, by, 0, bx, by, br);
+      bg.addColorStop(0, r() < 0.5 ? 'rgba(255,240,220,0.07)' : 'rgba(0,0,0,0.12)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = bg; g.fillRect(bx - br, by - br, br * 2, br * 2);
+    }
+    for (let k = 0; k < cells.length * 40; k++) { const [gx, gy] = at(); g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.08)'; g.fillRect(gx, gy, 2, 2); }
+    g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1;
+    for (let k = 0; k < cells.length * 4; k++) { const [sx, sy] = at(); g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + (r() - 0.5) * P * 0.6, sy + (r() - 0.5) * P * 0.6); g.stroke(); }
+    if (f.tunnel) { // work lights strung along the tunnels
+      for (const [cx, cy] of cells) if ((cx * 7 + cy * 13) % 9 === 0) {
+        const lx = (cx + 0.5) * P, ly = (cy + 0.5) * P;
+        const lg = g.createRadialGradient(lx, ly, 0, lx, ly, P * 0.9);
+        lg.addColorStop(0, 'rgba(255,190,110,0.28)'); lg.addColorStop(1, 'rgba(255,190,110,0)');
+        g.fillStyle = lg; g.fillRect(lx - P, ly - P, P * 2, P * 2);
+      }
+    }
+  }
+  if (f.inlay) { // a ring of light set into the floor of a hub
+    const ix = x0 + w / 2, iy = y0 + h / 2, ir = Math.min(w, h) * 0.38;
+    g.strokeStyle = f.inlay; g.globalAlpha = 0.35; g.lineWidth = P * 0.08;
+    g.beginPath(); g.arc(ix, iy, ir, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = P * 0.03; g.beginPath(); g.arc(ix, iy, ir * 0.8, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+  }
   if (f.aisle) { // a painted walkway down the middle of a hold
     const ax = (L.ship.x + L.ship.w / 2 - 1) * P;
     g.fillStyle = 'rgba(240,200,60,0.12)'; g.fillRect(ax, y0, 2 * P, h);
@@ -226,7 +408,7 @@ function floor(g, L, i, rm, P, r) {
 
 // ---------- fittings ----------
 function shadow(g, o, P) {
-  if (['pod', 'thruster', 'console', 'screen'].includes(o.type)) return;
+  if (['pod', 'thruster', 'console', 'screen', 'loot', 'stool', 'boulder', 'bladder', 'target', 'arch'].includes(o.type)) return;
   g.fillStyle = 'rgba(0,0,0,0.28)';
   roundRect(g, o.x * P + P * 0.12, o.y * P + P * 0.14, o.w * P - P * 0.12, o.h * P - P * 0.12, P * 0.1); g.fill();
 }
@@ -448,6 +630,93 @@ function object(g, o, P, r) {
         if (o.label) { g.rotate(-(o.rot || 0) * Math.PI / 180); g.fillStyle = '#fff'; g.font = `700 ${Math.round(13 * k)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 3 * k; g.strokeText(o.label.toUpperCase(), 0, h * 0.32); g.fillText(o.label.toUpperCase(), 0, h * 0.32); }
         break;
       }
+      // ---- stations and pirate bases ----
+      case 'lift': {
+        box(x + 3 * k, y + 3 * k, w - 6 * k, h - 6 * k, '#2a3038', '#9aa6b2', 8 * k);
+        box(x + 12 * k, y + 12 * k, w - 24 * k, h - 24 * k, '#3a434d', 'rgba(255,255,255,0.25)', 6 * k);
+        g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 3 * k; g.beginPath(); g.moveTo(0, y + 12 * k); g.lineTo(0, h / 2 - 12 * k); g.stroke();
+        glow(0, 0, w * 0.45, 'rgba(120,200,255,0.25)');
+        if (o.label) { g.fillStyle = '#fff'; g.font = `700 ${Math.round(14 * k)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.lineWidth = 3 * k; g.strokeText(o.label.toUpperCase(), 0, 0); g.fillText(o.label.toUpperCase(), 0, 0); }
+        break;
+      }
+      case 'seats':
+        box(x + 4 * k, y + 6 * k, w - 8 * k, h * 0.35, '#2c333d');
+        for (let i = 0; i < Math.round(w / (22 * k)); i++) box(x + 6 * k + i * 22 * k, y + h * 0.38, 18 * k, h * 0.42, '#4b6a8c', 'rgba(0,0,0,0.45)', 4 * k);
+        break;
+      case 'kiosk':
+        dot(0, 0, Math.min(w, h) * 0.38, '#3a434d'); g.strokeStyle = '#7fd0ff'; g.lineWidth = 3 * k; g.stroke();
+        glow(0, 0, w * 0.5, 'rgba(127,208,255,0.35)'); dot(0, 0, 6 * k, '#cfefff');
+        break;
+      case 'fountain': {
+        const rad = Math.min(w, h) / 2 - 6 * k;
+        dot(0, 0, rad, '#8b8478'); dot(0, 0, rad * 0.82, '#2f6f8f');
+        const wg = g.createRadialGradient(-rad * 0.2, -rad * 0.2, 0, 0, 0, rad * 0.8); wg.addColorStop(0, 'rgba(200,240,255,0.6)'); wg.addColorStop(1, 'rgba(60,140,180,0)');
+        g.fillStyle = wg; g.beginPath(); g.arc(0, 0, rad * 0.8, 0, Math.PI * 2); g.fill();
+        dot(0, 0, rad * 0.18, '#b7ad9c');
+        break;
+      }
+      case 'stall':
+        box(x + 6 * k, y + 6 * k, w - 12 * k, h - 12 * k, '#6b4f36');
+        for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#d94f3d' : '#f0e2c0'; g.fillRect(x + 6 * k + i * (w - 12 * k) / 4, y + 6 * k, (w - 12 * k) / 4, h * 0.3); }
+        break;
+      case 'arch':
+        g.strokeStyle = '#9aa6b2'; g.lineWidth = 7 * k; g.beginPath(); g.moveTo(x + 8 * k, 0); g.lineTo(w / 2 - 8 * k, 0); g.stroke();
+        g.strokeStyle = '#ff6b5b'; g.lineWidth = 2 * k; g.beginPath(); g.moveTo(x + 10 * k, 0); g.lineTo(w / 2 - 10 * k, 0); g.stroke();
+        glow(0, 0, w * 0.4, 'rgba(255,107,91,0.25)');
+        break;
+      case 'shelf':
+        box(x + 4 * k, y + 3 * k, w - 8 * k, h * 0.45, '#5a4a3a');
+        for (let i = 0; i < 5; i++) { g.fillStyle = ['#c0504d', '#4f81bd', '#9bbb59', '#f2c75c', '#8064a2'][Math.floor(r() * 5)]; g.fillRect(x + 8 * k + i * (w - 16 * k) / 5, y + 6 * k, (w - 16 * k) / 5 - 2 * k, h * 0.38); }
+        break;
+      case 'stool':
+        dot(0, 0, 11 * k, '#2c333d'); dot(0, 0, 7 * k, '#8a3a3a');
+        break;
+      case 'bunk':
+        box(x + 4 * k, y + 4 * k, w - 8 * k, h - 8 * k, '#4a4f55');
+        box(x + 7 * k, y + 7 * k, w - 14 * k, h - 14 * k, r() < 0.5 ? '#5d6b4f' : '#6b5d4f', 'rgba(0,0,0,0.3)');
+        box(x + 9 * k, y + 9 * k, w - 18 * k, 18 * k, '#d9d4c6', 'rgba(0,0,0,0.25)');
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2 * k; g.strokeRect(x + 2 * k, y + 2 * k, w - 4 * k, h - 4 * k); // the bunk above
+        break;
+      case 'lsunit':
+        box(x + 4 * k, y + 3 * k, w - 8 * k, h * 0.55, '#3f5a5f');
+        dot(-12 * k, y + h * 0.3, 9 * k, '#22383c'); g.strokeStyle = '#8fd0d8'; g.lineWidth = 2 * k; g.beginPath(); g.arc(-12 * k, y + h * 0.3, 6 * k, 0, Math.PI * 1.5); g.stroke();
+        dot(14 * k, y + h * 0.22, 3 * k, '#6bff8f');
+        break;
+      case 'hydro':
+        box(x + 3 * k, y + 6 * k, w - 6 * k, h - 12 * k, '#3a3226', '#7a6a4a', 3 * k);
+        for (let i = 0; i < Math.round(w / (14 * k)); i++) for (let j = 0; j < 2; j++) dot(x + 12 * k + i * 14 * k, y + h * (0.35 + j * 0.3), 6 * k, i % 3 ? '#4f9a4a' : '#6fbf5a');
+        glow(0, 0, w * 0.5, 'rgba(255,120,220,0.12)');
+        break;
+      case 'safe':
+        box(x + 8 * k, y + 6 * k, w - 16 * k, h - 14 * k, '#3a3f47', '#9aa6b2', 4 * k);
+        dot(0, 2 * k, 10 * k, '#2a2f35'); g.strokeStyle = '#c9ced4'; g.lineWidth = 2 * k; g.beginPath(); g.arc(0, 2 * k, 7 * k, 0, Math.PI * 2); g.stroke();
+        break;
+      case 'loot':
+        for (let i = 0; i < 9; i++) dot((r() - 0.5) * w * 0.6, (r() - 0.5) * h * 0.6, (3 + r() * 4) * k, ['#e8c547', '#d9b13a', '#cfd6dd', '#b93a3a', '#3a7fb9'][Math.floor(r() * 5)]);
+        box(-12 * k, -8 * k, 24 * k, 16 * k, '#6b4a2a', 'rgba(0,0,0,0.5)', 3 * k);
+        g.fillStyle = '#e8c547'; g.fillRect(-12 * k, -2 * k, 24 * k, 3 * k);
+        break;
+      case 'bladder': {
+        const bw = w - 10 * k, bh = h - 10 * k;
+        g.beginPath(); g.ellipse(0, 0, bw / 2, bh / 2, 0, 0, Math.PI * 2);
+        const bg = g.createRadialGradient(-bw * 0.15, -bh * 0.2, 0, 0, 0, Math.max(bw, bh) / 2); bg.addColorStop(0, '#7a6a3a'); bg.addColorStop(1, '#3a3220');
+        g.fillStyle = bg; g.fill(); g.strokeStyle = '#1e1a12'; g.lineWidth = 2 * k; g.stroke();
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.moveTo(-bw * 0.4, 0); g.lineTo(bw * 0.4, 0); g.stroke();
+        break;
+      }
+      case 'still':
+        dot(-8 * k, y + h * 0.35, 14 * k, '#b0703a'); g.strokeStyle = '#6a3f1e'; g.lineWidth = 2 * k; g.stroke();
+        g.strokeStyle = '#c98a4a'; g.lineWidth = 3 * k; g.beginPath(); g.moveTo(4 * k, y + h * 0.3); g.quadraticCurveTo(22 * k, y + h * 0.2, 20 * k, y + h * 0.6); g.stroke();
+        break;
+      case 'boulder':
+        g.fillStyle = '#5b544a'; g.beginPath();
+        for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, rr = (14 + r() * 10) * k; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
+        g.closePath(); g.fill(); g.strokeStyle = '#2a2622'; g.lineWidth = 2 * k; g.stroke();
+        g.fillStyle = 'rgba(255,240,220,0.12)'; g.beginPath(); g.arc(-5 * k, -6 * k, 7 * k, 0, Math.PI * 2); g.fill();
+        break;
+      case 'target':
+        for (let i = 3; i > 0; i--) dot(0, y + h * 0.3, i * 6 * k, i % 2 ? '#d94f3d' : '#f0e2c0');
+        break;
       default:
         box(x + 8 * k, y + 8 * k, w - 16 * k, h - 16 * k, '#555');
     }
@@ -476,8 +745,13 @@ function walls(g, L, P) {
     g.strokeStyle = col; g.lineWidth = width; g.lineCap = 'square';
     g.beginPath(); for (const [x1, y1, x2, y2] of list) { g.moveTo(x1 * P, y1 * P); g.lineTo(x2 * P, y2 * P); } g.stroke();
   };
-  stroke(edges.hull, P * 0.26, '#101418'); stroke(edges.hull, P * 0.16, '#7c8896'); stroke(edges.hull, P * 0.04, '#b4c0cc');
-  stroke(edges.inner, P * 0.17, '#0d1014'); stroke(edges.inner, P * 0.09, '#59646f');
+  if (L.kind === 'asteroid') { // cut stone: a dark lip and a pale broken edge
+    stroke(edges.hull, P * 0.3, '#1a1714'); stroke(edges.hull, P * 0.14, '#5e564c'); stroke(edges.hull, P * 0.04, '#8d8375');
+    stroke(edges.inner, P * 0.2, '#14110f'); stroke(edges.inner, P * 0.1, '#4d463e');
+  } else {
+    stroke(edges.hull, P * 0.26, '#101418'); stroke(edges.hull, P * 0.16, '#7c8896'); stroke(edges.hull, P * 0.04, '#b4c0cc');
+    stroke(edges.inner, P * 0.17, '#0d1014'); stroke(edges.inner, P * 0.09, '#59646f');
+  }
   g.lineCap = 'butt';
   for (const w of L.walls) if (w.kind === 'door') door(g, w, P);
 }
@@ -486,6 +760,12 @@ function door(g, w, P) {
   const v = w.a[0] === w.b[0];
   const len = (v ? w.b[1] - w.a[1] : w.b[0] - w.a[0]) * P;
   const outer = !!w.locked; // airlocks, cargo and bay doors
+  if (w.secret) { // looks like the wall, with a hairline seam if you know where to look
+    g.save(); g.strokeStyle = '#4d463e'; g.lineWidth = P * 0.14; g.lineCap = 'square';
+    g.beginPath(); g.moveTo(w.a[0] * P, w.a[1] * P); g.lineTo(w.b[0] * P, w.b[1] * P); g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 1; g.stroke(); g.restore();
+    return;
+  }
   g.save();
   g.translate(w.a[0] * P, w.a[1] * P);
   if (v) g.rotate(Math.PI / 2);
@@ -511,6 +791,7 @@ function roomLabels(g, L, P) {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const rm of L.rooms) {
     if (rm.role === 'corridor') continue;
+    if (L.kind === 'station' && rm.role === 'fuel' && rm.w * rm.h < 12) continue;
     const size = Math.max(P >= 40 ? 10 : 6, Math.round(P * (rm.role === 'fuel' || rm.role === 'sensors' ? 0.2 : 0.24)));
     g.font = `700 ${size}px "Segoe UI", system-ui, sans-serif`;
     let text = rm.name.toUpperCase();
@@ -532,7 +813,7 @@ function titleBlock(g, L, P) {
   const [name, deck] = L.title.split(': ');
   g.fillText(name.toUpperCase(), P * 0.5, P * 0.9);
   g.fillStyle = '#8b97b5'; g.font = `${Math.round(P * 0.26)}px "Segoe UI", system-ui, sans-serif`;
-  g.fillText(`${deck || ''} · bow ↑`, P * 0.5, P * 1.35);
+  g.fillText(`${deck || ''} · ${L.compass || 'bow ↑'}`, P * 0.5, P * 1.35);
   // a scale bar: two squares = 3 m
   const y = (L.rows - 1) * P;
   g.fillStyle = '#e9eefc'; g.fillRect(P * 0.5, y, P, P * 0.08); g.fillStyle = '#8b97b5'; g.fillRect(P * 1.5, y, P, P * 0.08);

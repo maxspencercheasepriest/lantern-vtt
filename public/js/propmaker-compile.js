@@ -21,12 +21,12 @@ export function compileProp(draft) {
     const label=escape(b.label), value=escape(b.value), key='maker-'+i;
     switch(b.type){
       case 'image': return safeImage(b.value) ? '<figure><img style="max-width:100%;height:auto" src="'+escape(b.value)+'" alt="'+label+'"><figcaption>'+label+'</figcaption></figure>' : '<p>Image not selected</p>';
-      case 'keypad': return '<section data-lock="'+key+'" data-code="'+value+'" data-success="'+escape(b.success || 'Access granted')+'" data-device="'+escape(b.device || '')+'"><b>'+label+'</b><form><input aria-label="Access code" autocomplete="off" type="password" required maxlength="80"><button>Unlock</button></form><output aria-live="polite"></output></section>';
+      case 'keypad': return '<section data-lock="'+key+'" data-code="'+(b.signal ? '' : value)+'" data-signal="'+escape(b.signal || '')+'" data-success="'+escape(b.success || 'Access granted')+'" data-device="'+escape(b.device || '')+'"><b>'+label+'</b><form><input aria-label="Access code" autocomplete="off" type="password" required maxlength="80"><button>Unlock</button></form><output aria-live="polite"></output></section>';
       case 'heading': return '<h2>'+label+'</h2>';
       case 'text': return '<p>'+label+'</p>';
       case 'reveal': return '<details><summary>'+label+'</summary><p>'+value+'</p></details>';
       case 'counter': return '<section data-counter="'+key+'" data-initial="'+escape(Number.isFinite(Number(b.value)) ? Number(b.value) : 0)+'"><b>'+label+'</b> <button data-step="-1">−</button> <output></output> <button data-step="1">+</button></section>';
-      case 'roll': case 'chat': return '<section><button data-action="'+b.type+'" data-value="'+value+'" data-label="'+label+'">'+label+'</button> <output></output></section>';
+      case 'roll': case 'chat': case 'signal': return '<section><button data-action="'+b.type+'" data-value="'+value+'" data-label="'+label+'">'+label+'</button> <output></output></section>';
       default: return '';
     }
   }).join('');
@@ -53,6 +53,12 @@ function runtime(){
     draw();window.addEventListener('storage',e=>{if(e.key===k)draw()});
     form.onsubmit=async e=>{
       e.preventDefault();
+      if(el.dataset.signal){
+        // checked by the GM's logic editor on the server: the code isn't in this page at all
+        if(!window.lantern){out.textContent='Preview: checked by the logic editor';return}
+        try{const j=await window.lantern.signal(el.dataset.signal,{code:form.querySelector('input').value});if(j.reply&&j.reply.unlock){write(k,'open');draw();if(j.reply.text)out.textContent=j.reply.text}else out.textContent=(j.reply&&j.reply.text)||'Access denied'}catch(e){out.textContent=e.message}
+        return;
+      }
       if(!el.dataset.code||form.querySelector('input').value!==el.dataset.code){out.textContent='Access denied';return}
       try{if(el.dataset.device&&window.lantern)await window.lantern.device(el.dataset.device,'unlocked');write(k,'open');draw()}catch(e){out.textContent=e.message}
     };
@@ -60,6 +66,9 @@ function runtime(){
   for(const b of document.querySelectorAll('[data-action]'))b.onclick=async()=>{
     const out=b.parentElement.querySelector('output');
     if(!window.lantern){out.textContent='Preview: '+b.dataset.action+' '+b.dataset.value;return}
-    try{if(b.dataset.action==='roll')await window.lantern.roll(b.dataset.value,b.dataset.label);else await window.lantern.chat(b.dataset.value);out.textContent='Sent'}catch(e){out.textContent=e.message}
+    try{
+      if(b.dataset.action==='signal'){const j=await window.lantern.signal(b.dataset.value);out.textContent=(j.reply&&j.reply.text)||(j.fired?'Done':'Nothing happened');return}
+      if(b.dataset.action==='roll')await window.lantern.roll(b.dataset.value,b.dataset.label);else await window.lantern.chat(b.dataset.value);out.textContent='Sent'
+    }catch(e){out.textContent=e.message}
   };
 }

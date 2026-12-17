@@ -4,6 +4,7 @@ import * as V from '/shared/vision.js';
 import { initFx, fxDown, renderPlacedFx, renderBursts } from './fx.js';
 import { initDraw, drawDown, drawMove, drawUp, renderDrawings, cancelDraw } from './draw.js';
 import { paintRoof } from './roofs.js';
+import { initZones, zoneDown, zoneMove, zoneUp, renderZones, showOpts as showZoneOpts } from './zones.js';
 import { initSight, computeViews, renderSightFog, renderWalls, tokenShown, seeingAsPlayer, sightOn, doorAt, toggleDoor, wallDown, wallMove, wallUp, wallHover, endChain, chaining } from './sight.js';
 
 const images = new Map();
@@ -197,6 +198,7 @@ export function initMap(s, opts) {
   window.__lantern_view = () => ({ ...view }); // read-only, for automated tests
   initDraw(s, mapApi);
   initFx(s, mapApi);
+  initZones(s, requestDraw);
   initSight(s, mapApi);
   $('#fog-undo').onclick = () => call(socket, 'fog:set', { undo: true }).catch((e) => toast(e.message, true));
   $('#zoom-in').onclick = () => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25);
@@ -273,6 +275,8 @@ export function setTool(t) {
   $('#draw-opts').hidden = t !== 'draw';
   $('#wall-opts').hidden = t !== 'walls';
   $('#fx-opts').hidden = t !== 'fx';
+  const zo = $('#zone-opts');
+  if (zo) { zo.hidden = t !== 'zone'; if (t === 'zone') showZoneOpts(); }
   canvas.style.cursor = t === 'select' ? '' : 'crosshair';
   requestDraw();
 }
@@ -490,6 +494,7 @@ function down(e) {
     return;
   }
   if (tool === 'fx') { fxDown(w); requestDraw(); return; }
+  if (tool === 'zone' && store.isGM) { zoneDown(w, e.shiftKey ? w : snapCorner(w.x, w.y)); action = { type: 'zone' }; requestDraw(); return; }
   if (tool === 'draw') {
     if (drawDown(w, e)) action = { type: 'draw' };
     requestDraw();
@@ -537,6 +542,7 @@ function move(e) {
   const { sx, sy } = local(e);
   const w = toWorld(sx, sy);
   if (action.type === 'draw') { drawMove(w); requestDraw(); return; }
+  if (action.type === 'zone') { zoneMove(e.shiftKey ? w : snapCorner(w.x, w.y)); requestDraw(); return; }
   if (action.type === 'roofbox') { roofBox.b = e.shiftKey ? w : snapCorner(w.x, w.y); requestDraw(); return; }
   if (action.type === 'walls') { wallMove(w, view.zoom, e); requestDraw(); return; }
   if (action.type === 'pan') {
@@ -578,6 +584,7 @@ function up(e) {
   const a = action;
   action = null;
   if (a.type === 'draw') { drawUp(); requestDraw(); return; }
+  if (a.type === 'zone') { zoneUp(map().gridSize); requestDraw(); return; }
   if (a.type === 'roofbox') { addRoof(roofBox); roofBox = null; requestDraw(); return; }
   if (a.type === 'walls') { const { sx, sy } = local(e); wallUp(toWorld(sx, sy), view.zoom, e); requestDraw(); return; }
   if (a.type === 'pan' && !a.moved && a.rightToken && store.isGM) onTokenOpen(a.rightToken);
@@ -982,6 +989,8 @@ function draw() {
 
   // where the table display is looking (GM): a dashed frame the size of the TV, in real squares
   if (store.isGM && store.displays?.length) renderTableFrames(z, m);
+  // the logic editor's areas (GM only; players never get them)
+  if (store.isGM && !seeingAsPlayer()) renderZones(ctx, z, tool === 'zone');
 
   if (animating || burstsPlaying) requestDraw();
   // placed effects keep moving: about 30 frames a second is plenty, and kinder to laptops

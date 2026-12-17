@@ -25,6 +25,7 @@ import { initPlugins, pluginQuickRolls, renderSection as renderPluginSection, op
 import { initImport } from './importui.js';
 import { initHandouts } from './handouts.js';
 import { initGmPrep } from './gmprep.js';
+import { initRequests, renderRequestCard } from './requests.js';
 import { initCampaign } from './campaign.js';
 import { initShare } from './share.js';
 import { initDice3d, diceDone } from './dice3d.js';
@@ -211,6 +212,7 @@ const fmtTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', m
 function addMessage(m) {
   const li = document.createElement('li');
   li.className = `msg ${m.visibility === 'whisper' ? 'whisper' : ''}`;
+  li.dataset.id = m.id || '';
   const tags = [
     m.isGM ? '<span class="tag gm">GM</span>' : '',
     m.visibility === 'gm' ? '<span class="tag gm">to GM</span>' : '',
@@ -219,6 +221,7 @@ function addMessage(m) {
   const body = m.kind === 'roll' ? renderRollCard(m)
     : m.kind === 'handout' || m.kind === 'card' ? renderHandoutCard(m)
     : m.kind === 'prop' ? renderPropCard(m)
+    : m.kind === 'request' ? renderRequestCard(m)
     : m.kind === 'note' ? `<button class="notecard" data-note="${esc(m.noteId)}"><span class="muted small">Shared a note</span><b>${esc(m.text)}</b></button>`
     : `<div class="body">${esc(m.text)}</div>`;
   li.innerHTML = `<div class="who"><span style="color:${esc(m.color || '#ccc')}">${esc(m.from)}</span>${tags}<time>${fmtTime(m.ts)}</time></div>${body}`;
@@ -526,6 +529,7 @@ $('#plugin-help').onclick = openPluginHelp;
 initImport(socket);
 initHandouts(socket);
 initGmPrep(socket);
+initRequests(socket);
 initCampaign(socket);
 initDice3d(socket);
 initMyDice(socket);

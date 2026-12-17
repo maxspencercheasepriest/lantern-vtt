@@ -11,6 +11,7 @@
 // cleanNode() can check it. Unknown node types are refused.
 
 import { ACTIONS as CUE_ACTIONS, FX, cleanLook } from './cues.js';
+import { PLACED, BURSTS } from './fx.js';
 
 export const LIMITS = {
   flows: 30,        // tabs per campaign
@@ -24,10 +25,13 @@ export const LIMITS = {
   vars: 500,
   events: 500,
   queue: 50,        // triggers kept while logic is paused
+  params: 8,        // a subflow's settings
+  nesting: 5,       // subflows inside subflows
+  spawn: 10,        // tokens one Spawn NPC node makes at once
 };
 
 export const MODES = ['on', 'paused', 'off'];
-export const KINDS = { trigger: 'Triggers', condition: 'Conditions', action: 'Actions', flow: 'Flow' };
+export const KINDS = { trigger: 'Triggers', condition: 'Conditions', action: 'Actions', flow: 'Flow', wiring: 'Links, subflows and errors' };
 
 const AUDIO_ACTS = Object.fromEntries(Object.entries(CUE_ACTIONS).filter(([k]) => /^(music|ambience|effect|audio)\./.test(k)).map(([k, v]) => [k, v.label]));
 const LIGHT_ACTS = { 'lights.look': 'Set the lights and screen glow', 'lights.flash': 'Flash', 'lights.off': 'Lights off', 'lights.clear': 'Clear the screen glow' };
@@ -42,6 +46,11 @@ export { RULE_OPS, WHO };
 // Field types: text, area, num, select, check, who, var, event, scope, rules, weights, look, color,
 //              door, scene, handout, cue, track (the last five are pickers of the campaign's real things)
 const f = (key, type, label, extra = {}) => ({ key, type, label, ...extra });
+const WHOSE = { trigger: 'Whoever set it off', name: 'A character by name' };
+const whoseFields = () => [f('whose', 'select', 'Whose character', { options: WHOSE, def: 'trigger' }), f('char', 'text', 'Character name', { max: 60, hint: 'Only for “a character by name”' })];
+const TOKENS = { any: 'Any token', players: 'Players’ tokens', npcs: 'NPCs and monsters' };
+const FX_KINDS = { ...Object.fromEntries(Object.entries(BURSTS).map(([k, v]) => [k, `${v.icon} ${v.name} (once)`])), ...Object.fromEntries(Object.entries(PLACED).map(([k, v]) => [k, `${v.icon} ${v.name} (stays)`])), clear: 'Clear lasting effects there' };
+export const WAIT_ON = { roll: 'A roll', zone: 'A token entering an area', command: 'A chat command', door: 'A door opening', signal: 'A prop signal', down: 'A character going down' };
 const scopeField = f('scope', 'select', 'Kept for', { options: { campaign: 'The whole campaign', char: 'Each person', run: 'This run only' }, def: 'campaign' });
 
 export const NODES = {
@@ -60,6 +69,14 @@ export const NODES = {
     fields: [f('command', 'text', 'Command', { max: 40, need: true, hint: 'Without the /, e.g. pull lever' }), f('who', 'who', 'Who may use it')] },
   't.button': { kind: 'trigger', label: 'GM button', about: 'A button in the Logic tab that the GM presses.', fires: 'button',
     fields: [f('label', 'text', 'Button text', { max: 40, def: 'Go' })] },
+  't.zone': { kind: 'trigger', label: 'Token enters area', about: 'A token moves into (or out of) an area you drew with the Areas tool on the map.', fires: 'zone',
+    fields: [f('zone', 'zone', 'Area', { need: true }), f('event', 'select', 'When it', { options: { enter: 'Goes in', leave: 'Comes out', either: 'Goes in or comes out' }, def: 'enter' }),
+      f('tokens', 'select', 'Which tokens', { options: TOKENS, def: 'players' }), f('name', 'text', 'Token name contains', { max: 40, hint: 'Blank = any' })] },
+  't.down': { kind: 'trigger', label: 'Character goes down', about: 'A character’s health reaches zero on their sheet (goes down), or the GM marks them as dead (dies).', fires: 'down',
+    fields: [f('event', 'select', 'When they', { options: { down: 'Go down (no health left)', dies: 'Die (marked by the GM)', either: 'Go down or die' }, def: 'either' }),
+      f('tokens', 'select', 'Whose', { options: { any: 'Anyone', players: 'Players’ characters', npcs: 'NPCs' }, def: 'any' })] },
+  't.signal': { kind: 'trigger', label: 'Prop signal', about: 'A prop sends a signal: a button, a keypad code, a terminal command, or a gadget through the device API.', fires: 'signal',
+    fields: [f('name', 'text', 'Signal name', { max: 40, need: true, hint: 'The same name as in the prop, e.g. vault keypad' }), f('who', 'who', 'Who sends it')] },
 
   // ---------- conditions: one input, one output per rule (and "otherwise") ----------
   'c.roll': { kind: 'condition', label: 'Roll result', about: 'Looks at the roll that set this off. One way out per rule, and one for anything else.',
@@ -72,6 +89,12 @@ export const NODES = {
     outs: 2, labels: ['yes', 'no'], fields: [f('event', 'event', 'Event', { need: true }), f('when', 'select', 'When', { options: { ever: 'Ever', session: 'This session' }, def: 'ever' })] },
   'c.who': { kind: 'condition', label: 'Who did it', about: 'Who set this off. One way out per rule, and one for anyone else.',
     fields: [f('rules', 'rules', 'Rules', { ops: 'who', def: [{ op: 'gm' }] }), f('otherwise', 'check', 'Add an “otherwise” way out', { def: true })] },
+  'c.attr': { kind: 'condition', label: 'Character value', about: 'Looks at a number or word on a character sheet: HP, Sanity, STR, a skill. One way out per rule.',
+    fields: [...whoseFields(), f('field', 'text', 'Value', { max: 40, need: true, hint: 'As on the sheet, e.g. HP, Sanity, DEX, Spot Hidden' }), f('rules', 'rules', 'Rules', { ops: 'var', def: [{ op: 'le', value: '0' }] }), f('otherwise', 'check', 'Add an “otherwise” way out', { def: true })] },
+  'c.item': { kind: 'condition', label: 'Carries an item', about: 'Whether a character has something in their gear (the words are looked for in the sheet’s gear boxes). Top way out = yes.',
+    outs: 2, labels: ['yes', 'no'], fields: [...whoseFields(), f('item', 'text', 'Item', { max: 60, need: true, hint: 'e.g. brass key' })] },
+  'c.password': { kind: 'condition', label: 'Password', about: 'Checks the words or code that came with a signal or chat command. The password never reaches anyone’s browser. Top way out = right.',
+    outs: 2, labels: ['right', 'wrong'], fields: [f('password', 'text', 'Password or code', { max: 80, need: true }), f('match', 'select', 'Match', { options: { loose: 'Ignore capitals and spaces', exact: 'Exactly' }, def: 'loose' })] },
 
   // ---------- actions: one input, one output (the message carries on) ----------
   'a.audio': { kind: 'action', label: 'Play audio', about: 'Music, ambience and sound effects from the Audio tab.',
@@ -92,6 +115,30 @@ export const NODES = {
     fields: [f('event', 'event', 'Event', { need: true })] },
   'a.cue': { kind: 'action', label: 'Run a cue', about: 'Runs one of your shortcut cues (music, sounds and lights together).',
     fields: [f('cue', 'cue', 'Cue', { need: true })] },
+  'a.spawn': { kind: 'action', label: 'Spawn NPC', about: 'Adds tokens for one of your NPCs (Library ▸ NPCs) inside an area, each with its own sheet.',
+    fields: [f('npc', 'npc', 'NPC', { need: true }), f('zone', 'zone', 'In area', { need: true }), f('count', 'num', 'How many', { min: 1, max: LIMITS.spawn, def: 1 }),
+      f('layer', 'select', 'Layer', { options: { tokens: 'Tokens (players see them)', gm: 'GM layer (hidden)' }, def: 'tokens' }), f('hidden', 'check', 'Hidden from players', { def: false })] },
+  'a.token': { kind: 'action', label: 'Token', about: 'Shows, hides, moves or removes a token: the one that set this off, or one by name.',
+    fields: [f('which', 'select', 'Which token', { options: { trigger: 'The one that set it off (or was spawned)', name: 'A token by name' }, def: 'trigger' }), f('name', 'text', 'Token name', { max: 40 }),
+      f('act', 'select', 'Do', { options: { show: 'Show to players', hide: 'Hide from players', move: 'Move into an area', remove: 'Remove from the map' }, def: 'show' }), f('zone', 'zone', 'Area (for Move)')] },
+  'a.fx': { kind: 'action', label: 'Map effect', about: 'An explosion, spell or splash once, or fire, water, smoke or a magic circle that stays.',
+    fields: [f('kind', 'select', 'Effect', { options: FX_KINDS, def: 'explosion' }), f('at', 'select', 'Where', { options: { zone: 'In an area', token: 'On the token that set it off' }, def: 'zone' }),
+      f('zone', 'zone', 'Area'), f('size', 'num', 'Size (squares across)', { min: 0.5, max: 40, def: 3, step: 0.5 }), f('color', 'text', 'Colour', { max: 7, hint: '#rrggbb, blank = the usual' })] },
+  'a.clock': { kind: 'action', label: 'Progress clock', about: 'Fills or empties one of your progress clocks.',
+    fields: [f('clock', 'clock', 'Clock', { need: true }), f('act', 'select', 'Do', { options: { add: 'Fill some', take: 'Empty some', set: 'Set to', fill: 'Fill it', empty: 'Empty it' }, def: 'add' }), f('n', 'num', 'Segments', { min: 0, max: 12, def: 1 })] },
+  'a.table': { kind: 'action', label: 'Roll on a table', about: 'Rolls on one of your random tables. The result goes on as {text}.',
+    fields: [f('table', 'table', 'Table', { need: true }), f('show', 'select', 'Who sees it', { options: { gm: 'Only the GM', all: 'Everyone', none: 'Nobody (just pass it on)' }, def: 'gm' })] },
+  'a.sheet': { kind: 'action', label: 'Change character', about: 'Changes a character sheet: adds to or sets a value (HP, Sanity, Luck), or gives or takes an item.',
+    fields: [...whoseFields(), f('act', 'select', 'Do', { options: { add: 'Add to a value (minus to take away)', set: 'Set a value', give: 'Give an item', take: 'Take an item' }, def: 'add' }),
+      f('field', 'text', 'Value', { max: 40, hint: 'e.g. HP, Sanity. Not for items' }), f('value', 'text', 'Amount, value or item', { max: 120, need: true, hint: 'e.g. -1, or a dice roll like -1d6, or brass key' })] },
+  'a.request': { kind: 'action', label: 'Ask for a roll', about: 'Puts a roll request card in front of a player (or everyone). Goes on when they roll; the bottom way out if nobody does in time.',
+    outs: 2, labels: ['rolled', 'no roll'],
+    fields: [f('to', 'select', 'Who rolls', { options: { trigger: 'Whoever set it off', name: 'One person (by name)', all: 'Every player here' }, def: 'trigger' }), f('name', 'text', 'Name', { max: 40 }),
+      f('label', 'text', 'What for', { max: 60, def: 'Sanity', need: true }), f('dice', 'text', 'Dice', { max: 40, def: '1d100' }),
+      f('check', 'select', 'Against', { options: { none: 'Nothing (just a roll)', sheet: 'A value on their sheet (roll under)', le: 'A number (roll under)', ge: 'A number (roll this or more)' }, def: 'sheet' }),
+      f('target', 'text', 'Sheet value or number', { max: 40, def: 'Sanity' }), f('note', 'text', 'Note on the card', { max: 120 }), f('timeout', 'num', 'Give up after (seconds, 0 = wait)', { min: 0, max: LIMITS.delay, def: 0 })] },
+  'a.reply': { kind: 'action', label: 'Answer the prop', about: 'Sends words back to the prop that sent the signal, and can open it (a keypad’s door, a terminal’s file).',
+    fields: [f('text', 'area', 'Words to show', { max: 500 }), f('unlock', 'check', 'Open it (the code was right)', { def: false })] },
   'a.debug': { kind: 'action', label: 'Debug', about: 'Shows the message in the debug panel. Only the GM sees it.',
     fields: [f('note', 'text', 'Note', { max: 80 })] },
 
@@ -104,7 +151,27 @@ export const NODES = {
     outs: 2, labels: ['go', 'skip'], fields: [f('question', 'text', 'Question', { max: 120, def: 'Carry on?' }), f('timeout', 'num', 'Skip after (seconds, 0 = wait)', { min: 0, max: LIMITS.delay, def: 0 })] },
   'f.gate': { kind: 'flow', label: 'Gate', about: 'Lets a message through only once, once a session, or not again until a cool-down has passed.',
     fields: [f('mode', 'select', 'Let through', { options: { once: 'Once ever', session: 'Once a session', cooldown: 'Then wait (cool-down)' }, def: 'once' }), f('seconds', 'num', 'Cool-down seconds', { min: 1, max: 86400, def: 60 })] },
+  'f.wait': { kind: 'flow', label: 'Wait for', about: 'Holds the message until something else happens (a roll, a token in an area, a command…), then carries on with both. Bottom way out = it timed out.',
+    outs: 2, labels: ['happened', 'timed out'],
+    fields: [f('on', 'select', 'Wait for', { options: WAIT_ON, def: 'roll' }), f('label', 'text', 'Roll label, command or signal', { max: 60, hint: 'Blank = any' }),
+      f('zone', 'zone', 'Area (for an area)'), f('door', 'door', 'Door (for a door)'), f('same', 'check', 'Only from the same person', { def: true }),
+      f('timeout', 'num', 'Give up after (seconds, 0 = never)', { min: 0, max: 86400, def: 120 })] },
+
+  // ---------- wiring: links between tabs, subflows, errors ----------
+  'l.in': { kind: 'wiring', input: false, label: 'Link in', about: 'Starts here when a Link out with the same name sends something, on any tab.', fires: 'link',
+    fields: [f('name', 'text', 'Link name', { max: 40, need: true })] },
+  'l.out': { kind: 'wiring', label: 'Link out', about: 'Sends the message to every Link in with the same name, on any tab that’s on.', outs: 0,
+    fields: [f('name', 'text', 'Link name', { max: 40, need: true })] },
+  'f.catch': { kind: 'wiring', input: false, label: 'Catch', about: 'Starts here when a node on this tab goes wrong (a gone handout, a sheet it can’t find). {text} is what went wrong.', fires: 'catch', fields: [] },
+  's.in': { kind: 'wiring', input: false, subOnly: true, label: 'Subflow input', about: 'Where a subflow starts when one of its copies gets a message.', fields: [] },
+  's.out': { kind: 'wiring', subOnly: true, label: 'Subflow output', about: 'A way out of the subflow: output 1 is the top way out of each copy.', outs: 0,
+    fields: [f('port', 'num', 'Output', { min: 1, max: 8, def: 1 })] },
+  sub: { kind: 'wiring', label: 'Subflow', about: 'A copy of one of your subflows, with its own settings.',
+    fields: [f('sub', 'sub', 'Subflow', { need: true }), f('values', 'params', 'Settings'), f('outs', 'num', 'Ways out', { min: 1, max: 8, def: 1, hidden: true })] },
 };
+
+/** Does this kind of node take messages in? Triggers, Link in, Catch and Subflow input don't. */
+export const hasInput = (type) => !!NODES[type] && NODES[type].kind !== 'trigger' && NODES[type].input !== false;
 
 export const TRIGGERS = Object.keys(NODES).filter((k) => NODES[k].kind === 'trigger');
 
@@ -112,6 +179,8 @@ export const TRIGGERS = Object.keys(NODES).filter((k) => NODES[k].kind === 'trig
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, n);
 const okId = (s) => (/^[A-Za-z0-9_-]{1,40}$/.test(String(s ?? '')) ? String(s) : '');
+const okRef = (s) => (/^[A-Za-z0-9_:.-]{1,80}$/.test(String(s ?? '')) ? String(s) : ''); // tables: built-in ones are "dnd5e:wild-magic"
+const okPath = (s) => (/^[A-Za-z0-9_-]{1,40}(~[A-Za-z0-9_-]{1,40}){0,6}$/.test(String(s ?? '')) ? String(s) : ''); // a flow inside subflows: tab~copy~copy
 const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 /** A variable or event name: letters, digits, spaces, _ and -, ≤ 40. */
 export const cleanName = (s) => String(s ?? '').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -147,7 +216,13 @@ function cleanField(fd, v) {
       return w.length >= 2 ? w : [1, 1];
     }
     case 'look': return cleanLook(v && typeof v === 'object' ? v : {});
-    case 'door': case 'scene': case 'handout': case 'cue': case 'track': return okId(v);
+    case 'door': case 'scene': case 'handout': case 'cue': case 'track': case 'zone': case 'npc': case 'clock': case 'sub': return okId(v);
+    case 'table': return okRef(v);
+    case 'params': {
+      const out = {};
+      for (const [k, x] of Object.entries(v && typeof v === 'object' ? v : {}).slice(0, LIMITS.params)) { const n = cleanName(k); if (n) out[n] = text(x, 200); }
+      return out;
+    }
     default: return null;
   }
 }
@@ -156,7 +231,8 @@ function cleanField(fd, v) {
 export function outsOf(node) {
   const def = NODES[node?.type];
   if (!def) return 0;
-  if (def.outs) return def.outs;
+  if ('outs' in def) return def.outs;
+  if (node.type === 'sub') return node.cfg?.outs || 1;
   if (def.kind === 'condition') return (node.cfg?.rules?.length || 0) + (node.cfg?.otherwise ? 1 : 0) || 1;
   if (node.type === 'f.random') return node.cfg?.weights?.length || 2;
   return 1;
@@ -194,24 +270,40 @@ export function cleanNode(n, { uid = rid } = {}) {
   for (const fd of def.fields) cfg[fd.key] = cleanField(fd, n.cfg?.[fd.key]);
   const node = { id: okId(n.id) || uid(), type: n.type, x: Math.round(clamp(n.x, -20000, 20000, 0)), y: Math.round(clamp(n.y, -20000, 20000, 0)), name: text(n.name, 60), cfg, wires: [] };
   const outs = outsOf(node);
-  node.wires = Array.from({ length: def.kind === 'trigger' ? 1 : outs }, (_, i) => [...new Set((Array.isArray(n.wires?.[i]) ? n.wires[i] : []).map(okId).filter(Boolean))].slice(0, 20));
+  // a subflow copy's ways out are only known once its subflow is (cleanFlows trims them), so keep what came
+  const len = !hasInput(n.type) ? 1 : n.type === 'sub' ? Math.max(outs, Math.min(8, Array.isArray(n.wires) ? n.wires.length : 0)) : outs;
+  node.wires = Array.from({ length: len }, (_, i) => [...new Set((Array.isArray(n.wires?.[i]) ? n.wires[i] : []).map(okId).filter(Boolean))].slice(0, 20));
   return node;
 }
 
-/** One tab of nodes. Wires to nodes that aren't on the tab (or into a trigger) are dropped. */
+/**
+ * One tab of nodes. Wires to nodes that aren't on the tab (or into a trigger) are dropped.
+ * A subflow tab (`sub: true`, with `params`: names its copies fill in) has no triggers of its own: it starts at its
+ * Subflow input and leaves by its Subflow outputs. Those two only belong on subflow tabs.
+ */
 export function cleanFlow(fl, opts = {}) {
   const uid = opts.uid || rid;
+  const sub = !!fl?.sub;
   const nodes = [];
   const seen = new Set();
   for (const n of (Array.isArray(fl?.nodes) ? fl.nodes : []).slice(0, LIMITS.nodes)) {
     const node = cleanNode(n, { uid });
+    const def = NODES[node.type];
+    if (sub ? def.kind === 'trigger' || node.type === 'l.in' : def.subOnly) continue;
     if (seen.has(node.id)) node.id = uid();
     seen.add(node.id);
     nodes.push(node);
   }
-  const inputs = new Set(nodes.filter((n) => NODES[n.type].kind !== 'trigger').map((n) => n.id));
+  const inputs = new Set(nodes.filter((n) => hasInput(n.type)).map((n) => n.id));
   for (const n of nodes) n.wires = n.wires.map((w) => w.filter((id) => inputs.has(id) && id !== n.id));
-  return { id: okId(fl?.id) || uid(), name: text(fl?.name, 40) || 'Flow', on: fl?.on !== false, ask: !!fl?.ask, nodes };
+  const out = { id: okId(fl?.id) || uid(), name: text(fl?.name, 40) || 'Flow', on: fl?.on !== false, ask: !!fl?.ask, nodes };
+  if (sub) {
+    out.sub = true;
+    out.ask = false;
+    out.params = [...new Set((Array.isArray(fl.params) ? fl.params : []).map(cleanName).filter(Boolean))].slice(0, LIMITS.params);
+    out.about = text(fl.about, 200);
+  }
+  return out;
 }
 
 /** All tabs. Throws if there are too many, so the GM hears about it rather than losing nodes. */
@@ -222,13 +314,29 @@ export function cleanFlows(list, opts = {}) {
   if (total > LIMITS.totalNodes) throw new Error(`That’s more than ${LIMITS.totalNodes} nodes in one campaign`);
   for (const x of arr) if ((x?.nodes?.length || 0) > LIMITS.nodes) throw new Error(`A flow tab holds up to ${LIMITS.nodes} nodes: “${text(x.name, 40)}” has more`);
   const ids = new Set();
-  return arr.map((x) => {
+  const flows = arr.map((x) => {
     const fl = cleanFlow(x, opts);
     if (ids.has(fl.id)) fl.id = (opts.uid || rid)();
     ids.add(fl.id);
     return fl;
   });
+  // a subflow copy points at a subflow tab, and has as many ways out as that subflow's highest output
+  const subs = new Map(flows.filter((fl) => fl.sub).map((fl) => [fl.id, fl]));
+  for (const fl of flows) {
+    for (const n of fl.nodes) {
+      if (n.type !== 'sub') continue;
+      const s = subs.get(n.cfg.sub);
+      if (!s) { n.cfg.sub = ''; continue; }
+      n.cfg.outs = subOuts(s);
+      n.cfg.values = Object.fromEntries(s.params.map((p) => [p, n.cfg.values[p] ?? '']));
+      n.wires = Array.from({ length: n.cfg.outs }, (_, i) => n.wires[i] || []);
+    }
+  }
+  return flows;
 }
+
+/** How many ways out a subflow's copies have: its highest Subflow output number. */
+export const subOuts = (fl) => Math.max(1, ...fl.nodes.filter((n) => n.type === 's.out').map((n) => n.cfg.port));
 
 const cleanValue = (v) => (typeof v === 'boolean' ? v : typeof v === 'number' && Number.isFinite(v) ? v : text(v, 200));
 function cleanVarMap(o) {
@@ -256,14 +364,45 @@ export function cleanLogic(l = {}, opts = {}) {
     draft: l?.draft ? safe(() => cleanFlows(l.draft, opts), null) : null,
     vars: { campaign: cleanVarMap(l?.vars?.campaign), chars },
     events,
-    gates: Object.fromEntries(Object.entries(l?.gates || {}).slice(0, 2000).filter(([k]) => okId(k)).map(([k, v]) => [k, clamp(v, 0, 1e15, 0)])),
-    waits: (Array.isArray(l?.waits) ? l.waits : []).slice(0, LIMITS.waits).filter((w) => w && okId(w.flow) && okId(w.node)).map((w) => ({
-      id: okId(w.id) || rid(), flow: w.flow, node: w.node, kind: w.kind === 'gm' ? 'gm' : 'delay', at: clamp(w.at, 0, 1e15, 0),
-      until: clamp(w.until, 0, 1e15, 0), question: text(w.question, 160), msg: cleanMsg(w.msg), depth: Math.round(clamp(w.depth, 0, LIMITS.depth, 0)), port: w.port === 1 ? 1 : 0,
-    })),
+    gates: Object.fromEntries(Object.entries(l?.gates || {}).slice(0, 2000).filter(([k]) => okPath(k)).map(([k, v]) => [k, clamp(v, 0, 1e15, 0)])),
+    waits: (Array.isArray(l?.waits) ? l.waits : []).slice(0, LIMITS.waits).filter((w) => w && okPath(w.flow) && okId(w.node)).map((w) => {
+      const kind = ['gm', 'delay', 'roll', 'for'].includes(w.kind) ? w.kind : 'delay';
+      const out = { id: okId(w.id) || rid(), flow: w.flow, node: w.node, kind, at: clamp(w.at, 0, 1e15, 0),
+        until: clamp(w.until, 0, 1e15, 0), question: text(w.question, 160), msg: cleanMsg(w.msg), depth: Math.round(clamp(w.depth, 0, LIMITS.depth, 0)), port: w.port === 1 ? 1 : 0 };
+      if (kind === 'roll') { out.request = okId(w.request); out.need = (Array.isArray(w.need) ? w.need : []).map((x) => text(x, 40)).filter(Boolean).slice(0, 30); }
+      if (kind === 'for') out.want = cleanWant(w.want);
+      return out;
+    }),
     session: { started: clamp(l?.session?.started, 0, 1e15, 0), lastSeen: clamp(l?.session?.lastSeen, 0, 1e15, 0) },
     deployedAt: clamp(l?.deployedAt, 0, 1e15, 0),
   };
+}
+
+/** What a Wait for node is waiting for. */
+export function cleanWant(w = {}) {
+  return { on: Object.hasOwn(WAIT_ON, w?.on) ? w.on : 'roll', label: text(w?.label, 60), zone: okId(w?.zone), door: okId(w?.door), who: text(w?.who, 40) };
+}
+/** Does what just happened answer a Wait for? (kind = the trigger kind that happened) */
+export function wantMatches(want, kind, data = {}) {
+  if (!want || want.on !== kind) return false;
+  if (want.who && String(data.who || '').toLowerCase() !== want.who.toLowerCase()) return false;
+  const lab = want.label.toLowerCase();
+  switch (kind) {
+    case 'roll': return !lab || String(data.roll?.label || '').toLowerCase().includes(lab);
+    case 'command': { const c = String(data.command || '').toLowerCase().replace(/^\//, ''); return !lab || c === lab.replace(/^\//, '') || c.startsWith(`${lab.replace(/^\//, '')} `); }
+    case 'signal': return !lab || String(data.signal || '').toLowerCase() === lab;
+    case 'zone': return (!want.zone || want.zone === data.zone?.id) && data.event === 'enter';
+    case 'door': return (!want.door || want.door === data.door?.id) && data.door?.event === 'open';
+    case 'down': return true;
+    default: return false;
+  }
+}
+/** Does a password match the words that came with the message? */
+export function passwordMatches(password, said, match = 'loose') {
+  if (!password) return false;
+  if (match === 'exact') return String(said ?? '') === password;
+  const n = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+  return n(said) === n(password);
 }
 
 /** A message, made safe to keep: plain JSON, ≤ 8 KB. */
@@ -359,8 +498,10 @@ export function pickWeighted(weights, r) {
 
 /** Fill in {who}, {total}, {text} and {var:name} from the message and the variables. */
 export function fillText(s, msg = {}, getVar = () => undefined) {
-  return String(s || '').replace(/\{(who|total|text|label|scene|var:[^{}]{1,40})\}/g, (all, k) => {
+  return String(s || '').replace(/\{(who|total|text|label|scene|zone|token|var:[^{}]{1,40})\}/g, (all, k) => {
     if (k === 'who') return msg.who ?? '';
+    if (k === 'zone') return msg.zone?.name ?? '';
+    if (k === 'token') return msg.token?.label ?? '';
     if (k === 'total') return msg.roll?.total ?? '';
     if (k === 'label') return msg.roll?.label ?? '';
     if (k === 'text') return msg.text ?? '';
@@ -392,7 +533,12 @@ export function missingOf(node) {
   const def = NODES[node?.type];
   if (!def) return [];
   const out = def.fields.filter((fd) => fd.need && (node.cfg?.[fd.key] === '' || node.cfg?.[fd.key] == null)).map((fd) => fd.label);
-  if (node.type === 'a.audio' && CUE_ACTIONS[node.cfg?.act]?.track && !node.cfg.track) out.push('Track'); // play / switch on needs a track
+  const c = node.cfg || {};
+  if (node.type === 'a.audio' && CUE_ACTIONS[c.act]?.track && !c.track) out.push('Track'); // play / switch on needs a track
+  if ((node.type === 'a.token' && c.act === 'move') || (node.type === 'a.fx' && c.at === 'zone') || (node.type === 'f.wait' && c.on === 'zone' && false)) { if (!c.zone) out.push('Area'); }
+  if ((node.type === 'a.token' && c.which === 'name' && !c.name) || (node.type === 'a.request' && c.to === 'name' && !c.name)) out.push('Name');
+  if (['c.attr', 'c.item', 'a.sheet'].includes(node.type) && c.whose === 'name' && !c.char) out.push('Character name');
+  if (node.type === 'a.sheet' && ['add', 'set'].includes(c.act) && !c.field) out.push('Value');
   return out;
 }
 
@@ -423,6 +569,24 @@ export function summaryOf(node, names = {}) {
     case 'a.debug': return c.note;
     case 'f.delay': return `${c.seconds} s`;
     case 'f.gm': return c.question;
+    case 't.zone': return [nm('zone', c.zone) || 'pick an area', NODES['t.zone'].fields[1].options[c.event].toLowerCase(), c.tokens !== 'any' && TOKENS[c.tokens].toLowerCase(), c.name && `“${c.name}”`].filter(Boolean).join(' · ');
+    case 't.down': return [NODES['t.down'].fields[0].options[c.event].replace(/ \(.*\)/, '').toLowerCase(), c.tokens !== 'any' && NODES['t.down'].fields[1].options[c.tokens].toLowerCase()].filter(Boolean).join(' · ');
+    case 't.signal': return c.name ? `“${c.name}”` : 'name the signal';
+    case 'c.attr': return `${c.whose === 'name' ? `${c.char || '?'}’s` : 'their'} ${c.field || '?'}`;
+    case 'c.item': return `${c.whose === 'name' ? `${c.char || '?'} has` : 'has'} ${c.item || '?'}`;
+    case 'c.password': return c.password ? '••••••' : 'set the password';
+    case 'a.spawn': return `${c.count} × ${nm('npc', c.npc) || 'pick an NPC'} in ${nm('zone', c.zone) || 'an area'}`;
+    case 'a.token': return `${NODES['a.token'].fields[2].options[c.act].replace(/ .*/, '')} ${c.which === 'name' ? c.name || '?' : 'that token'}${c.act === 'move' ? ` to ${nm('zone', c.zone) || 'an area'}` : ''}`;
+    case 'a.fx': return `${FX_KINDS[c.kind]?.replace(/ \(.*\)/, '') || c.kind}${c.at === 'zone' ? ` in ${nm('zone', c.zone) || 'an area'}` : ' on the token'}`;
+    case 'a.clock': return `${nm('clock', c.clock) || 'pick a clock'}: ${{ add: `+${c.n}`, take: `−${c.n}`, set: `= ${c.n}`, fill: 'full', empty: 'empty' }[c.act]}`;
+    case 'a.table': return nm('table', c.table) || 'pick a table';
+    case 'a.sheet': return ['give', 'take'].includes(c.act) ? `${c.act} ${c.value || '?'}` : `${c.field || '?'} ${c.act === 'add' ? (String(c.value).startsWith('-') ? c.value : `+${c.value}`) : `= ${c.value}`}`;
+    case 'a.request': return `${c.label}${c.dice ? ` (${c.dice})` : ''}${c.to === 'all' ? ' · everyone' : c.to === 'name' ? ` · ${c.name || '?'}` : ''}`;
+    case 'a.reply': return `${c.unlock ? '🔓 ' : ''}${(c.text || '').slice(0, 36)}`;
+    case 'f.wait': return `${WAIT_ON[c.on].toLowerCase()}${c.label ? ` “${c.label}”` : ''}${c.timeout ? ` · ${c.timeout} s` : ''}`;
+    case 'l.in': case 'l.out': return c.name ? `“${c.name}”` : 'name the link';
+    case 's.out': return `output ${c.port}`;
+    case 'sub': return nm('sub', c.sub) || 'pick a subflow';
     case 'f.gate': return c.mode === 'cooldown' ? `cool-down ${c.seconds} s` : NODES['f.gate'].fields[0].options[c.mode].toLowerCase();
     default: return '';
   }
@@ -432,6 +596,8 @@ export function summaryOf(node, names = {}) {
 export function powersOf(flows) {
   const types = new Set((flows || []).flatMap((fl) => fl.nodes.map((n) => n.type)));
   const say = { 'a.audio': 'plays audio', 'a.lights': 'changes the lights and screens', 'a.chat': 'posts to chat', 'a.handout': 'shows handouts',
-    'a.scene': 'moves players between scenes', 'a.door': 'locks and opens doors', 'a.cue': 'runs your cues', 't.command': 'listens for chat commands from players' };
+    'a.scene': 'moves players between scenes', 'a.door': 'locks and opens doors', 'a.cue': 'runs your cues', 't.command': 'listens for chat commands from players',
+    'a.spawn': 'adds NPC tokens', 'a.token': 'shows, hides, moves and removes tokens', 'a.fx': 'puts effects on the map', 'a.clock': 'changes progress clocks',
+    'a.sheet': 'changes character sheets', 'a.request': 'asks players to roll', 't.signal': 'listens for signals from props and gadgets' };
   return Object.entries(say).filter(([k]) => types.has(k)).map(([, v]) => v);
 }

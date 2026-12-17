@@ -11,7 +11,7 @@
 // This file holds the stream/webhook plumbing and the pure "views" of the game; server.js wires the routes.
 
 export const EVENT_TYPES = ['roll', 'combat', 'party', 'players', 'scene', 'handout', 'cue', 'mood', 'flash', 'clocks', 'hello'];
-export const ACTIONS = ['ping', 'cue', 'next', 'prev', 'roll', 'say', 'handout', 'mood', 'flash', 'clear'];
+export const ACTIONS = ['ping', 'cue', 'next', 'prev', 'roll', 'say', 'handout', 'signal', 'mood', 'flash', 'clear'];
 export const MAX_WEBHOOKS = 5;
 
 /** Webhook addresses the GM typed: http(s) only, ≤ 5, each ≤ 400 characters. */

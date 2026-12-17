@@ -47,6 +47,7 @@
           <button data-tool="ping" class="tool" title="Ping a spot (P) — or Alt+click anywhere">Ping</button>
           <button data-tool="draw" class="tool" title="Draw on the map (D)">Draw</button>
           <button data-tool="fx" class="tool" title="Effects: fire, water, smoke and magic left on the map (GM), or an explosion, spell or splash (F)">FX</button>
+          <button data-tool="zone" class="tool gm-only" title="Areas for the logic editor: drag to draw one, click one to rename or delete it. Players never see them">Areas</button>
           <span class="gm-only sep"></span>
           <span id="layer-bar" class="gm-only layer-bar" role="group" aria-label="Map layers">
             <span class="layer-label" title="Map layers: you can only pick up things on the layer you're working on">Layer</span>
@@ -68,6 +69,7 @@
           <button id="sight-preview" class="tool gm-only fog-sight" title="See the map the way the players do">Player view</button>
         </div>
         <div id="fx-opts" class="tool-opts fx-opts" hidden></div>
+        <div id="zone-opts" class="tool-opts gm-only" hidden></div>
         <div id="roof-opts" class="tool-opts gm-only" hidden>
           <span class="muted small hint">Drag over a building to roof it, or drop a roof picture here. Double-click a roof to take it off; right-click for its settings.</span>
           <button id="roofs-off" class="btn ghost small-btn" title="Take every roof on this scene off: everyone sees the rooms">All roofs off</button>
@@ -263,6 +265,7 @@
         </div>
         <p class="muted small" id="dice-source-note">Rolls are made on the server with secure randomness.</p>
 
+        <div class="row gm-only"><button class="btn" id="ask-roll" title="Put a roll request card in front of players: Sanity, a skill, a saving throw">🎲 Ask for a roll…</button></div>
         <h3>Quick roll</h3>
         <div class="row quick-macros" id="quick-macros" hidden></div>
         <div class="quick-dice" id="quick-dice">

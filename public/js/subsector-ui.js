@@ -4,6 +4,8 @@
 import { store, call, toast, uploadImage, openWindow, esc } from './util.js';
 import { DENSITIES, COLS, ROWS, generateSubsector, describeWorld, subsectorNotes } from '/shared/subsector.js';
 import { tables as travTables } from '/shared/gmlib/traveller.js';
+import { STATION_TYPES, stationFor } from '/shared/stationplan.js';
+import { openStationPlan } from './stationplan-ui.js';
 import { SUBSECTOR_LETTERS, secUrl, metadataUrl, universeUrl, sectorNames, subsectorNameFrom, fromSec } from '/shared/travellermap.js';
 
 let socket;
@@ -165,7 +167,7 @@ export function openSubsector() {
       <label class="check"><input type="checkbox" data-opt="notes" checked> Add GM notes: an overview with every world's UWP, and a note for each world (Notes ▸ Subsectors)</label>
       <label class="check"><input type="checkbox" data-opt="pirates"> Show pirate havens on the players' map</label>
       <button class="btn" data-act="make">Make the scene</button>
-      <p class="muted small">Click a hex to see its world. Letters above each world are starports (A best, X none); <span style="color:#ffd84d">★</span> naval base, <span style="color:#7fe0c0">▲</span> scout base, <span style="color:#ff6b6b">◆</span> pirate haven (only you see these unless you tick the box); a small orange dot is a gas giant. Rings: <span style="color:#ffb43b">amber</span> and <span style="color:#ff4d4d">red</span> travel zones. Blue lines are trade routes.</p>
+      <p class="muted small">Click a hex to see its world. Letters above each world are starports (A best, X none); <span style="color:#ffd84d">★</span> naval base, <span style="color:#7fe0c0">▲</span> scout base, <span style="color:#ff6b6b">◆</span> pirate haven (only you see these unless you tick the box); a small orange dot is a gas giant. A world's panel has buttons to draw its station, or its pirate base. Rings: <span style="color:#ffb43b">amber</span> and <span style="color:#ff4d4d">red</span> travel zones. Blue lines are trade routes.</p>
     </div>`;
   const body = w.body;
   const cv = body.querySelector('canvas');
@@ -176,8 +178,15 @@ export function openSubsector() {
     const wd = hex && st.sub.worlds.find((x) => x.hex === hex);
     if (!st.pick) { box.innerHTML = '<p class="muted small">Click a hex on the map to see the world there.</p>'; return; }
     if (!wd) { box.innerHTML = `<h4>Hex ${esc(hex)}</h4><p class="muted small">Empty space: no star system here.</p>`; return; }
+    const stn = wd.starport !== 'X' && wd.starport !== 'E' ? stationFor(wd) : null;
     box.innerHTML = `<h4>${esc(wd.name)} <span class="muted small">${esc(hex)}</span></h4><div class="mono ss-uwp">${esc(wd.uwp)}</div>
-      <dl>${describeWorld(wd).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+      <dl>${describeWorld(wd).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      <div class="ss-plans">${stn ? `<button class="btn ghost small" data-plan="station">🛰 ${esc(STATION_TYPES[stn.type].label)} plans…</button>` : ''}
+      ${wd.bases.includes('P') ? '<button class="btn ghost small" data-plan="pirate">☠ Pirate base plans…</button>' : ''}</div>`;
+    // the same world always gets the same station: the seed comes from the subsector's and the hex
+    const seed = ((st.sub.seed || 1) * 31 + Number(hex)) >>> 0;
+    box.querySelector('[data-plan="station"]')?.addEventListener('click', () => openStationPlan({ ...stn, seed }));
+    box.querySelector('[data-plan="pirate"]')?.addEventListener('click', () => openStationPlan({ type: 'pirate', size: wd.pop >= 6 ? 'large' : wd.pop >= 3 ? 'standard' : 'small', name: `${wd.name} pirate base`, seed: seed ^ 0x51 }));
   };
   const render = (fresh) => {
     if (fresh) { st.sub = generateSubsector({ seed: st.seed, density: st.density }); nameInput.value = st.sub.name; st.pick = null; }

@@ -53,6 +53,7 @@ export function openDeckPlan({ ship = null, onKeep = null } = {}) {
         ${gm ? '<button class="btn" data-act="make">Make the scenes</button>' : ''}
         <button class="btn ghost" data-act="save">Save the pictures</button>
       </div>
+      <p class="muted small">Not a ship? <a href="#" data-act="station">Draw a space station or a pirate base</a>.</p>
       <p class="muted small">One square is ${SQUARE_M} m and the bow points up. Each deck becomes its own scene, with walls and sliding doors; the stairs are in the same place on every deck. Outer airlock, cargo and bay doors start <b>locked</b> (you open them). Fuel tanks have no doors.${fromSheet ? ' Made from this sheet: the layout is remembered on it.' : ''}</p>
     </div>`;
   const body = w.body;
@@ -131,27 +132,33 @@ export function openDeckPlan({ ship = null, onKeep = null } = {}) {
       make.disabled = false; make.textContent = 'Make the scenes';
     }
   };
+  body.querySelector('[data-act="station"]').onclick = async (e) => {
+    e.preventDefault();
+    const { openStationPlan } = await import('./stationplan-ui.js');
+    w.close(); openStationPlan();
+  };
   fillNumbers();
   render();
   requestAnimationFrame(render); // once the window has its width, draw the preview to fit
 }
 
 /** Draw every deck full size, upload them, make a scene each (walls and doors in), then the GM's note. */
-export async function makeDeckScenes(plan, { labels = true, fog = true, notes = true, progress = () => {} } = {}) {
+export async function makeDeckScenes(plan, { labels = true, fog = true, notes = true, notesOf = deckPlanNotes, progress = () => {} } = {}) {
   const ids = [];
-  for (const [i, L] of plan.decks.entries()) {
-    progress(`Drawing ${L.deckName.toLowerCase()} (${i + 1} of ${plan.decks.length})…`);
+  const decks = plan.decks || plan.levels; // a station's levels are drawn and built the same way
+  for (const [i, L] of decks.entries()) {
+    progress(`Drawing ${L.deckName.toLowerCase()} (${i + 1} of ${decks.length})…`);
     const canvas = drawDeck(L, P, { labels });
     const blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', 0.9));
     const type = blob.type || 'image/png'; // Safari can't make webp and hands back a png
     const file = new File([blob], `deck-${plan.seed}-${i + 1}.${type.split('/')[1]}`, { type });
     const url = await uploadImage(file);
     const px = (p) => [Math.round(p[0] * P), Math.round(p[1] * P)];
-    const name = plan.decks.length === 1 ? plan.name : `${plan.name}: ${L.deckName}`;
+    const name = decks.length === 1 ? plan.name : `${plan.name}: ${L.deckName}`;
     const res = await call(socket, 'scene:build', {
       name: name.slice(0, 60), title: L.title,
       map: { image: url, width: canvas.width, height: canvas.height, gridSize: P, unitsPerSquare: SQUARE_M, unitName: 'm' },
-      walls: L.walls.map((x) => ({ a: px(x.a), b: px(x.b), kind: x.kind, locked: !!x.locked, name: x.name })),
+      walls: L.walls.map((x) => ({ a: px(x.a), b: px(x.b), kind: x.kind, locked: !!x.locked, secret: !!x.secret, name: x.name })),
       devices: [],
       rooms: L.rooms.map((r) => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h })),
       fog: fog ? 'sight' : 'off',
@@ -159,6 +166,6 @@ export async function makeDeckScenes(plan, { labels = true, fog = true, notes = 
     });
     ids.push(res.id);
   }
-  if (notes) await call(socket, 'notes:create-many', { notes: deckPlanNotes(plan) });
+  if (notes) await call(socket, 'notes:create-many', { notes: notesOf(plan) });
   return ids;
 }

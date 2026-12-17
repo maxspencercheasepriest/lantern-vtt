@@ -592,16 +592,20 @@ action:
 
 **An ESP32 or Cardputer:** read `/state` every couple of seconds with `HTTPClient` and ArduinoJson, or keep `/events` open and handle each `data:` line; send commands with an HTTP POST. Use the computer's address on your network (the window shows it), not `localhost`.
 
-### Lantern Connect (Home Assistant and web addresses)
+### Lantern Connect (Home Assistant, MQTT and web addresses)
 
 **Scene tab ▸ 🔗 Connect…** links your game to things outside it, with no code:
 
-- **Connections:** your Home Assistant (its address and a long-lived access token from your HA profile page), or any web address that takes JSON (Node-RED, a Discord webhook). Keys are kept on the server, locked, and never shown again.
+- **Connections:** your Home Assistant (its address and a long-lived access token from your HA profile page), any web address that takes JSON (Node-RED, a Discord webhook), or an **MQTT broker** (`mqtts://`, `mqtt://`, `wss://` or `ws://`, a user name and password, and up to five topics to listen to; a 🟢 shows it's connected). Keys and passwords are kept on the server, locked, and never shown again.
 - **Sending:** a request goes out when something happens at the table (a public roll, maybe only a critical; a scene change; combat starting), from a cue, or with **Send test**. The JSON body has blanks like `{{roll.total}}` and `{{scene.name}}`. Ready-made ones: every roll as a `lantern_roll` event in Home Assistant, HA scenes following the map, crits flashing a light, combat turning a light red, rolls posted to Discord. For Home Assistant, **Pick a service…** and **Pick a light or scene…** list your house's own.
 - **Listening:** incoming webhooks are secret addresses that Home Assistant (a RESTful Command), a doorbell button or Node-RED can call with JSON to post to chat, run a cue, show a handout or move the players to a scene.
+- **MQTT:** a request on an MQTT connection publishes to a topic (blanks work there too, e.g. `lantern/{{game}}/roll`), as JSON or plain text like `ON`, retained if you like. Messages on the topics a connection listens to arrive as events: requests can pass them on, and the logic editor's **Webhook or MQTT** trigger can act on them.
+- **Lantern's own MQTT** (Listening tab): tick it and your Home Assistant or Node-RED signs in to Lantern instead (websockets at `/mqtt` on the game's address, user = the game's short name, its own password), so nothing at home has to be reachable. Lantern publishes each event to `lantern/<game>/<type>` (scene and combat retained), and anything published to `lantern/<game>/in/…` comes into the game. A game only ever sees its own topics. Home Assistant can use one MQTT broker, so this suits an HA that doesn't have one yet.
+- **Logic editor:** **Send a request** sends any of your requests from a flow (and can keep a part of the answer in a variable); **Webhook or MQTT** starts a flow when one of your webhooks is called or an MQTT message arrives.
+- **Files and templates:** **⤓ Save everything as a file** (or ⤓ on one request) makes a `.lantern-connect` file to keep or share, and **Open a Connect file…** adds one after showing what it holds and where it talks to. Files never carry keys, passwords or webhook addresses. A `.lantern` module can carry a Connect setup too. On Lantern Plus, Connect templates can be published to the marketplace.
 - **Log:** the last 200 sends and arrivals, with the answers.
 
-Only what every player can see is sent. Home Assistant's lock and alarm services are hidden unless you allow them. Lantern makes the requests from the computer hosting the game, so that computer has to reach your Home Assistant; on a shared server (Lantern Plus), addresses on the server's own network are refused for everyone but its admins, so your HA needs an address on the internet (Home Assistant Link, or a tunnel of your own).
+Only what every player can see is sent. Home Assistant's lock and alarm services are hidden unless you allow them. Lantern makes the requests from the computer hosting the game, so that computer has to reach your Home Assistant; on a shared server (Lantern Plus), addresses on the server's own network are refused for everyone but its admins (for MQTT brokers too), so your HA needs an address on the internet (Home Assistant Link, or a tunnel of your own), or it signs in to Lantern's own MQTT.
 
 ### Handouts
 

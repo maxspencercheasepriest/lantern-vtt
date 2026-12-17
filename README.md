@@ -365,6 +365,15 @@ A **cue** is one key combo that changes several things at once: play a particula
 - The **Debug** panel at the bottom shows what ran and why; nodes show a count and their last result. **Variables and events** lets you see and change what's saved. **Export / Import** copies a flow as text.
 - **Templates**: *Cursed door*, *Session opener* and *Haunted room* to start from. Pick a door or a track where a node says *needs:*.
 
+Since 0.65.0:
+
+- **Areas**: the map's **Areas** tool (GM) draws named areas. The **Token enters or leaves an area** trigger fires when a token walks in or out ({zone} and {token} are filled in).
+- **Ask for a roll**: a card that asks a player (or everyone) to roll something, e.g. Sanity 1d100 under their Sanity. They press **Roll** on the card (GoDice work too, or just roll with the same label) and the card ticks off who has rolled. You can send one by hand from the Dice tab (**🎲 Ask for a roll…**), or from a flow with the **Ask for a roll** node, which goes on with the result once they've rolled (or the *no roll* way out if they don't in time).
+- **Characters**: check a value on a sheet (Sanity under 30, HP 0), check whether someone carries an item, change a value (−1d6 Sanity) or give and take items, and a **Character goes down** trigger (HP reaches 0, or the Hall of Heroes marks them fallen on lanternrpg.party).
+- **More actions**: spawn NPCs from Library ▸ NPCs into an area, show, hide, move or remove a token, map effects (explosion, fire, a magic circle), fill or empty a progress clock, roll on a random table. **Wait for** pauses until something happens (a roll, an event, a token in an area).
+- **Props and gadgets**: a prop can call `lantern.signal('name', {text, code})` and the **Signal** trigger picks it up; **Password** checks a code and **Answer the prop** sends words back (and can open a keypad, so the code is never in the prop's page). The prop maker has a Signal block and a keypad option for it. The device API takes `{action: 'signal'}` too.
+- **Subflows, links and catch**, as in Node-RED: **＋ Subflow** makes a reusable group of nodes with its own settings, dropped onto any flow as one box; **Link out** / **Link in** jump between tabs; **Catch** starts when something on its tab goes wrong. The **Waiting** panel lists everything a flow is waiting on, with Cancel.
+
 Limits keep a broken flow from running away: 500 steps per trigger, 20 actions a second, 50 waits at once. Players never see your flows.
 
 ## Rulesets
@@ -592,16 +601,20 @@ action:
 
 **An ESP32 or Cardputer:** read `/state` every couple of seconds with `HTTPClient` and ArduinoJson, or keep `/events` open and handle each `data:` line; send commands with an HTTP POST. Use the computer's address on your network (the window shows it), not `localhost`.
 
-### Lantern Connect (Home Assistant and web addresses)
+### Lantern Connect (Home Assistant, MQTT and web addresses)
 
 **Scene tab ▸ 🔗 Connect…** links your game to things outside it, with no code:
 
-- **Connections:** your Home Assistant (its address and a long-lived access token from your HA profile page), or any web address that takes JSON (Node-RED, a Discord webhook). Keys are kept on the server, locked, and never shown again.
+- **Connections:** your Home Assistant (its address and a long-lived access token from your HA profile page), any web address that takes JSON (Node-RED, a Discord webhook), or an **MQTT broker** (`mqtts://`, `mqtt://`, `wss://` or `ws://`, a user name and password, and up to five topics to listen to; a 🟢 shows it's connected). Keys and passwords are kept on the server, locked, and never shown again.
 - **Sending:** a request goes out when something happens at the table (a public roll, maybe only a critical; a scene change; combat starting), from a cue, or with **Send test**. The JSON body has blanks like `{{roll.total}}` and `{{scene.name}}`. Ready-made ones: every roll as a `lantern_roll` event in Home Assistant, HA scenes following the map, crits flashing a light, combat turning a light red, rolls posted to Discord. For Home Assistant, **Pick a service…** and **Pick a light or scene…** list your house's own.
 - **Listening:** incoming webhooks are secret addresses that Home Assistant (a RESTful Command), a doorbell button or Node-RED can call with JSON to post to chat, run a cue, show a handout or move the players to a scene.
+- **MQTT:** a request on an MQTT connection publishes to a topic (blanks work there too, e.g. `lantern/{{game}}/roll`), as JSON or plain text like `ON`, retained if you like. Messages on the topics a connection listens to arrive as events: requests can pass them on, and the logic editor's **Webhook or MQTT** trigger can act on them.
+- **Lantern's own MQTT** (Listening tab): tick it and your Home Assistant or Node-RED signs in to Lantern instead (websockets at `/mqtt` on the game's address, user = the game's short name, its own password), so nothing at home has to be reachable. Lantern publishes each event to `lantern/<game>/<type>` (scene and combat retained), and anything published to `lantern/<game>/in/…` comes into the game. A game only ever sees its own topics. Home Assistant can use one MQTT broker, so this suits an HA that doesn't have one yet.
+- **Logic editor:** **Send a request** sends any of your requests from a flow (and can keep a part of the answer in a variable); **Webhook or MQTT** starts a flow when one of your webhooks is called or an MQTT message arrives.
+- **Files and templates:** **⤓ Save everything as a file** (or ⤓ on one request) makes a `.lantern-connect` file to keep or share, and **Open a Connect file…** adds one after showing what it holds and where it talks to. Files never carry keys, passwords or webhook addresses. A `.lantern` module can carry a Connect setup too. On Lantern Plus, Connect templates can be published to the marketplace.
 - **Log:** the last 200 sends and arrivals, with the answers.
 
-Only what every player can see is sent. Home Assistant's lock and alarm services are hidden unless you allow them. Lantern makes the requests from the computer hosting the game, so that computer has to reach your Home Assistant; on a shared server (Lantern Plus), addresses on the server's own network are refused for everyone but its admins, so your HA needs an address on the internet (Home Assistant Link, or a tunnel of your own).
+Only what every player can see is sent. Home Assistant's lock and alarm services are hidden unless you allow them. Lantern makes the requests from the computer hosting the game, so that computer has to reach your Home Assistant; on a shared server (Lantern Plus), addresses on the server's own network are refused for everyone but its admins (for MQTT brokers too), so your HA needs an address on the internet (Home Assistant Link, or a tunnel of your own), or it signs in to Lantern's own MQTT.
 
 ### Handouts
 
@@ -727,6 +740,21 @@ Traveller games also get **Deck plan…** in the scene bar, and a **🛠 Deck pl
 <td width="30%"><img src="docs/screenshots/traveller-deckplan-window.jpg" alt="The deck plan window showing a free trader's two decks"></td>
 <td width="70%"><img src="docs/screenshots/traveller-deckplans.jpg" alt="The four decks of a mercenary cruiser"></td>
 </tr><tr><td><sub>The deck plan window.</sub></td><td><sub>A mercenary cruiser's four decks: crew, then lounge, turrets and the cutter bay, then the holds, then the drives.</sub></td></tr></table>
+
+#### Space stations and pirate bases
+
+**Station…** in the scene bar (Traveller games) draws a station or a pirate base the same way, level by level. Pick the kind and size:
+
+- **Highport**: a docking level (customs, freight office, warehouse, passenger lounge, airlocks with ships tied up, a small-craft bay), a concourse (bar, hotel, shops, clinic, broker's strongroom) and operations (station control, fusion plant, life support and hydroponics, security and cells).
+- **Orbital station**, **naval base** (fighter bays, magazine, barracks, the admiral's quarters, brig) and **scout base** (survey hangar, laboratory, data archive, mail relay).
+- **Pirate base**: caverns dug into an asteroid and joined by rough tunnels with pressure hatches: a hangar whose doors look like bare rock, a locked loot vault, a grog shop, bunkhouses, cells, a fighting pit, and the captain's bolt hole behind a **secret door** with an escape pod.
+
+Stations are an octagon round a central core with a ring corridor; the lift is in the same place on every level. Each level becomes its own scene with walls, sliding doors and fog; airlock, bay, cargo and hangar doors start locked. The GM note (**Notes ▸ Stations** or **Pirate bases**) lists every room by level, and for a pirate base its crew, captain, ships, what's in the vault, how it's hidden and the ways in. In the **Subsector…** window, a world's panel has a button for its station (a highport at an A or B starport, its naval or scout base if it has one) and, on a pirate haven, its pirate base: the same world always gets the same plan.
+
+<table><tr>
+<td width="50%"><img src="docs/screenshots/traveller-highport.jpg" alt="The docking level of a highport"></td>
+<td width="50%"><img src="docs/screenshots/traveller-pirate-base.jpg" alt="A pirate base dug into an asteroid"></td>
+</tr><tr><td><sub>A highport's docking level: four arms, three ships tied up, a small-craft bay.</sub></td><td><sub>A pirate base: the hidden hangar at the top, the bolt hole at the bottom right.</sub></td></tr></table>
 
 **A real subsector instead:** type a sector (the list fills in as you type, e.g. *Spinward Marches*), pick its subsector letter (A–P) and press **Load from Traveller Map**. Your browser asks [Traveller Map](https://travellermap.com), the fan-run atlas of the official Traveller setting, for that subsector's worlds there and then; nothing from it comes with Lantern. They're drawn in Lantern's own style, with the same world viewer and notes (plus each world's allegiance and the map's remarks), and the trade routes are Lantern's own guess. Traveller Map is a free, non-commercial fan site: please don't hammer it.
 

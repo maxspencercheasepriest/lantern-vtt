@@ -67,6 +67,8 @@ export const NODES = {
     fields: [f('scene', 'scene', 'To scene', { hint: 'Blank = any scene' })] },
   't.command': { kind: 'trigger', label: 'Chat command', about: 'Someone types a command in chat, like /pull lever. Players never see the logic, only what it does.', fires: 'command',
     fields: [f('command', 'text', 'Command', { max: 40, need: true, hint: 'Without the /, e.g. pull lever' }), f('who', 'who', 'Who may use it')] },
+  't.connect': { kind: 'trigger', label: 'Webhook or MQTT', about: 'One of your Connect webhooks is called, or a message arrives on an MQTT topic Connect listens to. {text} is what came in.', fires: 'connect',
+    fields: [f('source', 'select', 'From', { options: { any: 'A webhook or MQTT', webhook: 'A webhook', mqtt: 'An MQTT message' }, def: 'any' }), f('match', 'text', 'Name or topic contains', { max: 120, hint: 'e.g. doorbell. Blank = any' })] },
   't.button': { kind: 'trigger', label: 'GM button', about: 'A button in the Logic tab that the GM presses.', fires: 'button',
     fields: [f('label', 'text', 'Button text', { max: 40, def: 'Go' })] },
   't.zone': { kind: 'trigger', label: 'Token enters area', about: 'A token moves into (or out of) an area you drew with the Areas tool on the map.', fires: 'zone',
@@ -139,6 +141,8 @@ export const NODES = {
       f('target', 'text', 'Sheet value or number', { max: 40, def: 'Sanity' }), f('note', 'text', 'Note on the card', { max: 120 }), f('timeout', 'num', 'Give up after (seconds, 0 = wait)', { min: 0, max: LIMITS.delay, def: 0 })] },
   'a.reply': { kind: 'action', label: 'Answer the prop', about: 'Sends words back to the prop that sent the signal, and can open it (a keypad’s door, a terminal’s file).',
     fields: [f('text', 'area', 'Words to show', { max: 500 }), f('unlock', 'check', 'Open it (the code was right)', { def: false })] },
+  'a.connect': { kind: 'action', label: 'Send a request', about: 'Sends one of your Connect requests (Home Assistant, a web address, MQTT). Its {{blanks}} come from this message, e.g. {{who}} or {{roll.total}}.',
+    fields: [f('request', 'request', 'Request', { need: true }), f('save', 'var', 'Keep the answer in (optional)'), f('field', 'text', 'Part of the answer', { max: 80, hint: 'A path into the JSON answer, e.g. state. Blank = the whole answer (up to 200 letters)' })] },
   'a.debug': { kind: 'action', label: 'Debug', about: 'Shows the message in the debug panel. Only the GM sees it.',
     fields: [f('note', 'text', 'Note', { max: 80 })] },
 
@@ -216,7 +220,7 @@ function cleanField(fd, v) {
       return w.length >= 2 ? w : [1, 1];
     }
     case 'look': return cleanLook(v && typeof v === 'object' ? v : {});
-    case 'door': case 'scene': case 'handout': case 'cue': case 'track': case 'zone': case 'npc': case 'clock': case 'sub': return okId(v);
+    case 'door': case 'scene': case 'handout': case 'cue': case 'track': case 'zone': case 'npc': case 'clock': case 'sub': case 'request': return okId(v);
     case 'table': return okRef(v);
     case 'params': {
       const out = {};
@@ -566,6 +570,8 @@ export function summaryOf(node, names = {}) {
     case 'a.var': return `${c.name || '?'} ${{ set: '=', add: '+=' }[c.op] || ''} ${['set', 'add'].includes(c.op) ? c.value : NODES['a.var'].fields[2].options[c.op].toLowerCase()}`.trim();
     case 'a.event': return c.event || 'name the event';
     case 'a.cue': return nm('cue', c.cue) || 'pick a cue';
+    case 'a.connect': return `${nm('request', c.request) || 'pick a request'}${c.save ? ` → ${c.save}` : ''}`;
+    case 't.connect': return [c.source !== 'any' && NODES['t.connect'].fields[0].options[c.source].toLowerCase(), c.match && `“${c.match}”`].filter(Boolean).join(' · ');
     case 'a.debug': return c.note;
     case 'f.delay': return `${c.seconds} s`;
     case 'f.gm': return c.question;
@@ -596,7 +602,7 @@ export function summaryOf(node, names = {}) {
 export function powersOf(flows) {
   const types = new Set((flows || []).flatMap((fl) => fl.nodes.map((n) => n.type)));
   const say = { 'a.audio': 'plays audio', 'a.lights': 'changes the lights and screens', 'a.chat': 'posts to chat', 'a.handout': 'shows handouts',
-    'a.scene': 'moves players between scenes', 'a.door': 'locks and opens doors', 'a.cue': 'runs your cues', 't.command': 'listens for chat commands from players',
+    'a.scene': 'moves players between scenes', 'a.door': 'locks and opens doors', 'a.cue': 'runs your cues', 'a.connect': 'sends your Connect requests (Home Assistant, web, MQTT)', 't.connect': 'listens for webhooks and MQTT messages', 't.command': 'listens for chat commands from players',
     'a.spawn': 'adds NPC tokens', 'a.token': 'shows, hides, moves and removes tokens', 'a.fx': 'puts effects on the map', 'a.clock': 'changes progress clocks',
     'a.sheet': 'changes character sheets', 'a.request': 'asks players to roll', 't.signal': 'listens for signals from props and gadgets' };
   return Object.entries(say).filter(([k]) => types.has(k)).map(([, v]) => v);

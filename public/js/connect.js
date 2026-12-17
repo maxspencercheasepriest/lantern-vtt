@@ -1,7 +1,9 @@
-// Lantern Connect: the GM's integrations window (Scene tab ▸ Connect…). Connections (Home Assistant, any web address)
-// with their keys, requests that go out when things happen, incoming webhooks, Send test and the log.
+// Lantern Connect: the GM's integrations window (Scene tab ▸ Connect…). Connections (Home Assistant, any web address,
+// MQTT brokers) with their keys, requests that go out when things happen, incoming webhooks and MQTT topics, Lantern's
+// own MQTT endpoint, .lantern-connect files, Send test and the log.
 // The server side is connect.js; the format is shared/connect.js.
-import { $, esc, store, call, toast, openWindow, getWindow } from './util.js';
+import { $, esc, store, call, toast, openWindow, getWindow, extButtons, runExt } from './util.js';
+import { cleanBundle, bundleSummary } from '../../shared/connect.js';
 
 let socket;
 let state = { connections: [], requests: [], hooks: [], log: [], policy: { use: true, local: true } };
@@ -12,6 +14,8 @@ let testOut = null;
 let haList = {};   // connection id → { entities, services }
 let cueList = [];  // the GM's cues and scenes, for the webhook editor's pickers
 let sceneList = [];
+let pending = null; // a .lantern-connect file waiting for Add: { bundle, summary, file }
+let showKey = false;
 
 /** The latest requests (for the cue editor's picker). */
 export const connectRequests = () => state.requests;
@@ -36,6 +40,7 @@ export async function open(which) {
     w.body.addEventListener('click', onClick);
     w.body.addEventListener('input', onInput);
     w.body.addEventListener('change', onInput);
+    w.body.addEventListener('change', onFile);
   }
   if (typeof which === 'string') tab = which;
   try { const r = await call(socket, 'connect:get', {}); meta = r; state = { ...state, ...r }; } catch (e) { toast(e.message, true); return; }
@@ -64,9 +69,11 @@ function connections() {
     <p>A connection is something Lantern talks to: your Home Assistant, or any web address that takes JSON. Its key is kept on the server, locked, and never shown again.${state.policy?.local ? '' : ' <b>On this server, addresses must be on the internet</b> (for Home Assistant: Home Assistant Link, or a tunnel of your own).'}</p>
     <ul class="cx-list">${state.connections.map((c) => `<li>
       <div><b>${esc(c.name)}</b> <span class="muted small">${esc(meta.kinds[c.kind]?.label || c.kind)}</span><br><code class="small">${esc(c.url)}</code>
-        <span class="small ${c.hasSecret || c.auth === 'none' ? 'muted' : 'cx-warnt'}">${c.auth === 'none' ? 'no key' : c.hasSecret ? '🔒 key saved' : 'no key yet'}</span></div>
+        <span class="small ${c.hasSecret || c.auth === 'none' ? 'muted' : 'cx-warnt'}">${c.auth === 'none' ? 'no key' : c.hasSecret ? `🔒 ${c.kind === 'mqtt' ? 'password' : 'key'} saved` : `no ${c.kind === 'mqtt' ? 'password' : 'key'} yet`}</span>${linkChip(c)}
+        ${c.kind === 'mqtt' && c.topics?.length ? `<br><span class="small">Listening to: ${c.topics.map((t) => `<code>${esc(t)}</code>`).join(' ')}</span>` : ''}</div>
       <div class="row"><button class="btn small ghost" data-edit-conn="${c.id}">Edit</button><button class="iconbtn" data-del-conn="${c.id}" title="Delete (and its requests)">✕</button></div></li>`).join('') || '<li class="muted">None yet.</li>'}</ul>
     <div class="row wrap">${Object.entries(meta.kinds).map(([k, v]) => `<button class="btn small" data-new-conn="${k}">＋ ${esc(v.label)}</button>`).join('')}</div>
+    ${filesBox()}
     <details class="cx-help"><summary>Home Assistant: how to set it up</summary>
       <ol class="small">
         <li>In Home Assistant, it's safest to make a user just for Lantern (Settings ▸ People), so the key can only do what that user can.</li>
@@ -78,6 +85,50 @@ function connections() {
     </details>`;
 }
 
+const LINK = { connected: ['🟢', 'connected'], connecting: ['🟡', 'connecting…'], error: ['🔴', ''] };
+function linkChip(c) {
+  const l = state.links?.[c.id];
+  if (c.kind !== 'mqtt' || !l) return '';
+  const [dot, word] = LINK[l.state] || LINK.error;
+  return ` <span class="small cx-link ${l.state}">${dot} ${esc(l.error || word)}</span>`;
+}
+
+function filesBox() {
+  const ctx = extCtx();
+  return `<h4>Files and templates</h4>
+    ${pending ? `<div class="cx-test good"><b>Add “${esc(pending.bundle.name)}”?</b><div class="small">${esc(pending.summary.text)}.</div>
+      ${pending.bundle.about ? `<p class="small">${esc(pending.bundle.about)}</p>` : ''}
+      ${pending.summary.addresses.length ? `<div class="small">It talks to: ${pending.summary.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</div>` : ''}
+      <p class="small muted">No keys come with it: type your own in each connection afterwards. Webhooks get new addresses.</p>
+      <div class="row"><button class="btn small" data-import-go>Add it</button><button class="btn small ghost" data-import-cancel>Cancel</button></div></div>` : ''}
+    <div class="row wrap"><button class="btn small ghost" data-export title="Connections, requests and webhooks, without keys or webhook addresses">⤓ Save everything as a file</button>
+      <label class="btn small ghost">Open a Connect file…<input type="file" accept=".lantern-connect,.json,application/json" data-import hidden></label>
+      ${extButtons('connect', ctx, 'btn small ghost')}</div>
+    <p class="small muted">A <code>.lantern-connect</code> file holds a setup to share or keep: never keys, passwords or webhook addresses.</p>`;
+}
+const extCtx = () => ({ socket, room: store.room, bundle: async (o = {}) => (await call(socket, 'connect:export', o)).bundle });
+
+function download(bundle) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+  a.download = `${(bundle.name || 'connect').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'connect'}.lantern-connect`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function onFile(e) {
+  const t = e.target;
+  if (!t.matches?.('[data-import]') || !t.files?.[0]) return;
+  try {
+    const f = t.files[0];
+    if (f.size > 200 * 1024) throw new Error('That file is too big for a Connect file');
+    const bundle = cleanBundle(await f.text());
+    pending = { bundle, summary: bundleSummary(bundle) };
+  } catch (x) { err(x); }
+  t.value = '';
+  render();
+}
+
 function requests() {
   if (!state.connections.length) return '<p>Add a connection first (Connections tab).</p>';
   return `
@@ -86,7 +137,7 @@ function requests() {
       <div><label class="small"><input type="checkbox" data-toggle-req="${r.id}" ${r.enabled ? 'checked' : ''}> <b>${esc(r.name)}</b></label>
         <span class="muted small">${esc(connName(r.connection))} · ${r.method} ${esc(r.path || '/')}</span><br>
         <span class="small">${r.on.length ? r.on.map((s) => esc(subText(s))).join('; ') : '<span class="muted">Only from cues and tests</span>'}</span></div>
-      <div class="row"><button class="btn small ghost" data-test-req="${r.id}">Send test</button><button class="btn small ghost" data-edit-req="${r.id}">Edit</button><button class="iconbtn" data-del-req="${r.id}" title="Delete">✕</button></div></li>`).join('') || '<li class="muted">None yet.</li>'}</ul>
+      <div class="row"><button class="btn small ghost" data-test-req="${r.id}">Send test</button><button class="btn small ghost" data-edit-req="${r.id}">Edit</button><button class="iconbtn" data-export-req="${r.id}" title="Save this request (and its connection) as a file">⤓</button><button class="iconbtn" data-del-req="${r.id}" title="Delete">✕</button></div></li>`).join('') || '<li class="muted">None yet.</li>'}</ul>
     ${testOut ? testView() : ''}
     <div class="row wrap"><button class="btn small" data-new-req>＋ New request</button></div>
     <h4>Ready-made</h4>
@@ -103,6 +154,7 @@ function hooks() {
       <div class="row"><button class="btn small ghost" data-copy="${esc(hookUrl(h))}">Copy</button><button class="btn small ghost" data-edit-hook="${h.id}">Edit</button>
         <button class="btn small ghost" data-addr-hook="${h.id}" title="The old address stops working">New address</button><button class="iconbtn" data-del-hook="${h.id}" title="Delete">✕</button></div></li>`).join('') || '<li class="muted">None yet.</li>'}</ul>
     <div class="row wrap"><button class="btn small" data-new-hook>＋ New webhook</button></div>
+    ${mqttListening()}
     <details class="cx-help"><summary>Calling it from Home Assistant</summary>
       <p class="small">Add a <b>RESTful Command</b> in Home Assistant's configuration with this address, method POST and a JSON payload, then call it from an automation (a motion sensor, a button by the table). Whatever JSON you send can go into the chat line as <code>{{data.something}}</code>, and requests and cues can listen for “One of your incoming webhooks is called”.</p>
       <pre class="small">rest_command:
@@ -112,6 +164,38 @@ function hooks() {
     content_type: "application/json"
     payload: '{"who": "the front door"}'</pre>
     </details>`;
+}
+
+function mqttListening() {
+  const mq = state.connections.filter((c) => c.kind === 'mqtt');
+  const b = state.broker || {};
+  const secure = location.protocol === 'https:';
+  const host = location.hostname;
+  const addr = `${secure ? 'wss' : 'ws'}://${location.host}/mqtt`;
+  const local = /^(localhost|127\.|\[::1\])/.test(host);
+  const t = (s) => `lantern/${store.room}/${s}`;
+  return `<h4>MQTT</h4>
+    <p class="small">Messages on the topics your MQTT connections listen to arrive here too (set the topics in Connections). Requests and logic flows can act on them (“A message arrives on an MQTT topic you listen to”, and the logic editor's <b>Webhook or MQTT</b> trigger).</p>
+    ${mq.length ? `<ul class="cx-list">${mq.map((c) => `<li><div><b>${esc(c.name)}</b>${linkChip(c)}<br><span class="small">${c.topics?.length ? c.topics.map((x) => `<code>${esc(x)}</code>`).join(' ') : '<span class="muted">Not listening to any topic</span>'}</span></div>
+      <button class="btn small ghost" data-edit-conn="${c.id}">Topics…</button></li>`).join('')}</ul>` : ''}
+    <div class="cx-broker">
+      <label class="small"><input type="checkbox" data-broker ${b.on ? 'checked' : ''}> <b>Lantern's own MQTT for this game</b>: your Home Assistant (or Node-RED) signs in to Lantern, so nothing at home has to be reachable from here.</label>
+      ${b.on ? `<table class="cx-kv small">
+        <tr><td>Address</td><td><code>${esc(addr)}</code> <button class="btn small ghost" data-copy="${esc(addr)}">Copy</button></td></tr>
+        <tr><td>Broker</td><td><code>${esc(host)}</code>, port <code>${esc(location.port || (secure ? '443' : '80'))}</code>, websockets, path <code>/mqtt</code>${secure ? ', TLS on' : ''}</td></tr>
+        <tr><td>User name</td><td><code>${esc(store.room)}</code></td></tr>
+        <tr><td>Password</td><td><code>${showKey ? esc(b.key) : '••••••••••••'}</code> <button class="btn small ghost" data-show-key>${showKey ? 'Hide' : 'Show'}</button> <button class="btn small ghost" data-copy="${esc(b.key || '')}">Copy</button> <button class="btn small ghost" data-broker-fresh title="Everyone signed in is signed out">New password</button></td></tr>
+        <tr><td>Lantern sends</td><td><code>${esc(t('roll'))}</code>, <code>${esc(t('scene'))}</code>, <code>${esc(t('combat'))}</code>… (one topic per event type, as JSON; scene and combat are retained)</td></tr>
+        <tr><td>You send</td><td><code>${esc(t('in/'))}<i>anything</i></code>, e.g. <code>${esc(t('in/doorbell'))}</code></td></tr>
+        <tr><td>Signed in now</td><td>${b.clients || 0}</td></tr></table>
+      ${local ? '<p class="small cx-warnt">This page is open at this computer’s own address: from another device, use this computer’s network address instead of localhost.</p>' : ''}
+      <details class="cx-help"><summary>Home Assistant: signing in to Lantern</summary><ol class="small">
+        <li>Home Assistant can use one MQTT broker. If yours already has one (Mosquitto), use a Home Assistant connection or Node-RED instead.</li>
+        <li>Turn on <b>Advanced mode</b> on your Home Assistant profile page, then Settings ▸ Devices &amp; services ▸ Add integration ▸ <b>MQTT</b>.</li>
+        <li>Broker <code>${esc(host)}</code>, port <code>${esc(location.port || (secure ? '443' : '80'))}</code>, the user name and password above. Under Advanced options: transport <b>websockets</b>, WebSocket path <code>/mqtt</code>${secure ? ', and TLS (broker certificate validation: Auto)' : ''}.</li>
+        <li>In an automation, trigger on <b>MQTT</b> with topic <code>${esc(t('roll'))}</code> (the roll is in <code>trigger.payload_json</code>), or call <b>MQTT: Publish</b> to <code>${esc(t('in/doorbell'))}</code> to tell the game something.</li>
+      </ol></details>` : ''}
+    </div>`;
 }
 
 function logView() {
@@ -126,7 +210,7 @@ function logView() {
 
 function testView() {
   const t = testOut;
-  return `<div class="cx-test ${t.ok ? 'good' : 'bad'}"><b>${t.ok ? `✓ It worked: ${t.status}` : `✕ ${esc(t.error || `It answered ${t.status}`)}`}</b>${t.ms != null ? ` <span class="muted small">${t.ms} ms</span>` : ''}
+  return `<div class="cx-test ${t.ok ? 'good' : 'bad'}"><b>${t.ok ? (t.sent?.method === 'PUBLISH' ? '✓ Published' : `✓ It worked: ${t.status}`) : `✕ ${esc(t.error || `It answered ${t.status}`)}`}</b>${t.ms != null ? ` <span class="muted small">${t.ms} ms</span>` : ''}
     ${t.sent ? `<div class="small">Sent: <code>${esc(t.sent.method)} ${esc(t.sent.url)}</code></div>${t.sent.body ? `<pre class="small">${esc(t.sent.body)}</pre>` : ''}` : ''}
     ${t.answer ? `<div class="small">Answer:</div><pre class="small">${esc(t.answer)}</pre>` : ''}
     <button class="btn small ghost" data-close-test>Close</button></div>`;
@@ -143,7 +227,11 @@ function editor() {
       <label>Address <input data-f="url" value="${esc(d.url)}" placeholder="${esc(k.url)}"></label>
       ${d.kind === 'web' ? `<label>Key <select data-f="auth">${Object.entries(meta.auths).map(([a, l]) => `<option value="${a}" ${a === d.auth ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         ${d.auth === 'header' ? `<label>Header name <input data-f="header" value="${esc(d.header || 'X-Api-Key')}"></label>` : ''}` : ''}
-      ${d.auth !== 'none' ? `<label>${d.kind === 'ha' ? 'Long-lived access token' : 'Key'} <input data-f="secret" type="password" autocomplete="off" placeholder="${d.hasSecret ? '🔒 saved: leave empty to keep it' : 'paste it here'}"></label>` : ''}
+      ${d.kind === 'mqtt' ? `<label>Sign in <select data-f="auth">${['user', 'none'].map((a) => `<option value="${a}" ${a === d.auth ? 'selected' : ''}>${esc(meta.auths[a])}</option>`).join('')}</select></label>
+        ${d.auth === 'user' ? `<label>User name <input data-f="user" value="${esc(d.user || '')}" maxlength="100" autocomplete="off"></label>` : ''}` : ''}
+      ${d.auth !== 'none' ? `<label>${d.kind === 'ha' ? 'Long-lived access token' : d.kind === 'mqtt' ? 'Password' : 'Key'} <input data-f="secret" type="password" autocomplete="off" placeholder="${d.hasSecret ? '🔒 saved: leave empty to keep it' : 'paste it here'}"></label>` : ''}
+      ${d.kind === 'mqtt' ? `<label>Listen to these topics <span class="muted small">(one a line, up to 5; + and # work, e.g. home/doorbell/#)</span><textarea data-f="topics" rows="3" spellcheck="false">${esc(Array.isArray(d.topics) ? d.topics.join('\n') : d.topics || '')}</textarea></label>
+        <p class="small muted">mqtts:// (port 8883) and wss:// keep the password safe on the way; mqtt:// and ws:// don't.</p>` : ''}
       ${d.kind === 'ha' ? `<label class="small"><input type="checkbox" data-f="allowLocks" ${d.allowLocks ? 'checked' : ''}> Allow locks and alarms (Home Assistant advises against unlocking doors from automations)</label>` : ''}
       <div class="row wrap"><button class="btn" data-save>Save</button><button class="btn ghost" data-cancel>Cancel</button></div>`;
   }
@@ -155,13 +243,15 @@ function editor() {
     return `<h4>${d.id ? 'Edit' : 'New'} request</h4>
       <label>Name <input data-f="name" value="${esc(d.name)}" maxlength="60"></label>
       <label>Connection <select data-f="connection">${state.connections.map((c) => `<option value="${c.id}" ${c.id === conn?.id ? 'selected' : ''}>${esc(c.name)} (${esc(c.url)})</option>`).join('')}</select></label>
-      <div class="row wrap"><select data-f="method">${meta.methods.map((m) => `<option ${m === d.method ? 'selected' : ''}>${m}</option>`).join('')}</select>
-        <input data-f="path" value="${esc(d.path)}" placeholder="/api/events/lantern_roll" class="cx-path"></div>
+      ${conn?.kind === 'mqtt' ? `<label>Topic <input data-f="path" value="${esc(d.path)}" placeholder="lantern/{{game}}/roll" class="cx-path"></label>
+        <label class="small"><input type="checkbox" data-f="retain" ${d.retain ? 'checked' : ''}> Retained (the broker keeps the last one for anyone who listens later)</label>`
+    : `<div class="row wrap"><select data-f="method">${meta.methods.map((m) => `<option ${m === d.method ? 'selected' : ''}>${m}</option>`).join('')}</select>
+        <input data-f="path" value="${esc(d.path)}" placeholder="/api/events/lantern_roll" class="cx-path"></div>`}
       ${conn?.kind === 'ha' ? `<div class="cx-ha"><span class="small">Home Assistant:</span>
         <button class="btn small ghost" data-ha="services">Pick a service…</button><button class="btn small ghost" data-ha="states">Pick a light or scene…</button>
         ${ha.services ? `<select data-ha-pick="service"><option value="">Service…</option>${ha.services.map((s) => `<option value="${esc(s.id)}">${esc(s.id)}</option>`).join('')}</select>` : ''}
         ${ha.entities ? `<select data-ha-pick="entity"><option value="">Entity…</option>${ha.entities.map((e) => `<option value="${esc(e.id)}">${esc(e.name ? `${e.name} (${e.id})` : e.id)}</option>`).join('')}</select>` : ''}</div>` : ''}
-      ${d.method !== 'GET' ? `<label>JSON body <span class="muted small">(empty = the whole event)</span><textarea data-f="body" rows="7" spellcheck="false" class="cx-body-in">${esc(d.body)}</textarea></label>
+      ${conn?.kind === 'mqtt' || d.method !== 'GET' ? `<label>${conn?.kind === 'mqtt' ? 'Message <span class="muted small">(JSON, or plain text like ON; empty = the whole event)</span>' : 'JSON body <span class="muted small">(empty = the whole event)</span>'}<textarea data-f="body" rows="7" spellcheck="false" class="cx-body-in">${esc(d.body)}</textarea></label>
         <div class="cx-blanks small">Blanks: ${blanks.map((b) => `<button class="chip" data-blank="${esc(b)}">{{${esc(b)}}}</button>`).join(' ')}</div>` : ''}
       <h4>When to send it</h4>
       <ul class="cx-subs">${d.on.map((s, i) => `<li data-i="${i}">
@@ -210,6 +300,13 @@ async function onClick(e) {
     else if (d.delHook) { if (!confirm('Delete this webhook? Its address stops working.')) return; await call(socket, 'connect:hook:delete', { id: d.delHook }); }
     else if (d.addrHook) { if (!confirm('Make a new address? The old one stops working.')) return; await call(socket, 'connect:hook:address', { id: d.addrHook }); }
     else if (d.copy) { await navigator.clipboard.writeText(d.copy); toast('Copied'); return; }
+    else if (d.ext) { await runExt(b, extCtx()); return; }
+    else if (b.hasAttribute('data-export')) { download((await call(socket, 'connect:export', { name: `${store.room} Connect` })).bundle); return; }
+    else if (d.exportReq) { const r = state.requests.find((x) => x.id === d.exportReq); download((await call(socket, 'connect:export', { requests: [d.exportReq], name: r?.name })).bundle); return; }
+    else if (b.hasAttribute('data-import-go')) { const r = await call(socket, 'connect:import', { bundle: pending.bundle }); pending = null; toast(`Added: ${r.summary}.${r.needKeys.length ? ` Type the key for ${r.needKeys.join(', ')} in Connections.` : ''}`); }
+    else if (b.hasAttribute('data-import-cancel')) pending = null;
+    else if (b.hasAttribute('data-show-key')) showKey = !showKey;
+    else if (b.hasAttribute('data-broker-fresh')) { if (!confirm('Make a new password? Everything signed in with the old one is signed out.')) return; await call(socket, 'connect:broker', { fresh: true }); }
     else if (b.hasAttribute('data-clear-log')) await call(socket, 'connect:log:clear', {});
     else if (b.hasAttribute('data-close-test')) testOut = null;
     else if (b.hasAttribute('data-cancel')) { edit = null; testOut = null; }
@@ -240,6 +337,10 @@ function onInput(e) {
   if (t.dataset.toggleReq && e.type === 'change') {
     const r = state.requests.find((x) => x.id === t.dataset.toggleReq);
     call(socket, 'connect:request:save', { request: { ...r, enabled: t.checked } }).catch(err);
+    return;
+  }
+  if (t.hasAttribute?.('data-broker') && e.type === 'change') {
+    call(socket, 'connect:broker', { on: t.checked }).catch(err);
     return;
   }
   if (t.dataset.toggleHook && e.type === 'change') {

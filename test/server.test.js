@@ -1000,6 +1000,24 @@ test('opening a .lantern module: GM only, into a blank game, both the new format
     assert.equal(again.tables.length, 1, 'a table with the same name isn\'t added twice');
     assert.equal(again.npcs.length, 2);
     assert.equal(again.page.title, 'Gallows Hill', "a game that's going keeps its own page");
+
+    // a module that's just a Traveller market: its catalogue goes server-wide and a blank game picks it up
+    const gm2 = client();
+    try {
+      const g2 = await emit(gm2, 'join', { room: 'mkt-mod', name: 'Flick', gmPassword: 'secret' });
+      const mhead = { format: 1, meta: { title: 'Market', ruleset: 'traveller', visibility: 'private' }, snapshot: {
+        market: { catalogue: { name: 'Test Supply Catalogue', items: [{ cat: 'armour', name: 'Vest', tl: 8, price: 500, kg: 1, law: 6, kind: 'armour', protection: 4 }, { cat: 'augments', name: 'Eye', tl: 12, price: 5000 }, { name: '' }] },
+          settings: { builtin: false, open: true, catalogue: 'other' } } } };
+      const mfile = path.join(tmp, 'Market.lantern');
+      await writeLantern(mfile, mhead, []);
+      const marketP = new Promise((res) => gm2.on('market', (x) => { if (x) res(x); }));
+      const r3 = await post(g2.uploadToken, mfile);
+      assert.equal(r3.status, 200);
+      assert.equal((await r3.json()).report.market, 2);
+      const m = await marketP;
+      assert.deepEqual([m.catalogue, m.catalogueName, m.items.length, m.builtin, m.open], ['test-supply-catalogue', 'Test Supply Catalogue', 2, false, false], 'uses the catalogue, closed until the GM opens it');
+      assert.ok(fs.existsSync(path.join(dataDir, 'market-catalogues', 'test-supply-catalogue.json')));
+    } finally { gm2.close(); }
   } finally { gm.close(); pl.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

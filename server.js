@@ -1748,7 +1748,7 @@ export function startServer(opts = {}) {
   const core = {
     app, express, multer, log, opts, VERSION, STAMP, versioned, stampPage, gamePlugins, DATA_DIR, UPLOAD_DIR, ROOMS_DIR, PORT, GM_PASSWORD, RULESETS,
     rooms, getRoom, save, persisted, normalPage, sendPage, pageFor, deleteRoom,
-    connectBundle: (roomId, o = {}) => makeBundle(getRoom(roomId).connect, o), importConnect: (roomId, raw, by) => importConnect(getRoom(roomId), raw, by), cleanConnectBundle: cleanBundle, connectSummary: bundleSummary, sendSheets, sendLibraryAll, listCampaigns, slugOf,
+    connectBundle: (roomId, o = {}) => makeBundle(getRoom(roomId).connect, o), importConnect: (roomId, raw, by) => importConnect(getRoom(roomId), raw, by), importMarket: (roomId, raw, by) => importMarket(getRoom(roomId), raw, by), cleanConnectBundle: cleanBundle, connectSummary: bundleSummary, sendSheets, sendLibraryAll, listCampaigns, slugOf,
     okRoomId, str, uid, safeEqual, cleanSheetData, canEditSheet, tokenArt,
     // an add-on telling the logic editor something happened (Lantern Plus: a character marked as dead → 'down', event 'dies')
     logicFire: (room, kind, data) => logic.fire(typeof room === 'string' ? getRoom(room) : room, kind, data, { depth: 0 }),
@@ -1991,6 +1991,33 @@ export function startServer(opts = {}) {
     };
   };
   /** A .lantern-connect file (or a marketplace template) into a game. Returns what was added. */
+  /**
+   * A module's Traveller market (`snapshot.market` = { catalogue: { name, items }, settings }): the catalogue goes
+   * into DATA_DIR/market-catalogues (server-wide, like one loaded in the market's setup) and the game's market uses it.
+   * Only someone who may manage catalogues (Lantern Plus: admins) adds or replaces one; anyone else can still pick up
+   * one of the same name that's already here. Returns { id, name, items }.
+   */
+  function importMarket(room, raw, by) {
+    const cat = raw?.catalogue;
+    if (!cat || typeof cat !== 'object') throw new Error('No catalogue in it');
+    const name = str(cat.name, 80).trim() || 'Market catalogue';
+    const id = catalogueId(name);
+    if (!id) throw new Error('The catalogue has no name');
+    const items = cleanCatalogue(Array.isArray(cat.items) ? cat.items.slice(0, MARKET_MAX_ITEMS) : []);
+    if (!items.length) throw new Error('No items in the catalogue');
+    const may = addon?.canManageCatalogues ? !!addon.canManageCatalogues(by) : addon?.canManageArt ? !!addon.canManageArt(by) : true;
+    if (may) {
+      fs.mkdirSync(CATALOGUE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(CATALOGUE_DIR, `${id}.json`), JSON.stringify({ name, items }));
+      catalogueCache.delete(id);
+    } else if (!catalogueGet(id)) throw new Error('Only the server’s admins can add market catalogues');
+    const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    const { catalogue: _c, open: _o, ...keep } = settings; // the market opens when the GM says so
+    room.market = cleanMarket({ ...keep, catalogue: id }, marketOf(room));
+    for (const r of rooms.values()) if (r.market?.catalogue === id || r === room) sendMarket(r);
+    save(room);
+    return { id, name, items: items.length };
+  }
   function importConnect(room, raw, by) {
     const b = cleanBundle(raw);
     const r = adoptBundle(room.connect, b, { by, newHookId: hookId });
@@ -2271,6 +2298,9 @@ export function startServer(opts = {}) {
       // Lantern Connect (no keys: the GM types their own; webhooks get new addresses)
       let connectIn = 0;
       if (snap.connect) { try { connectIn = importConnect(room, snap.connect, gm).requests; } catch (e) { log(`  Its Connect setup wasn't added: ${e.message}`); } }
+      // a Traveller market catalogue (since 0.66.0)
+      let marketIn = 0;
+      if (snap.market) { try { marketIn = importMarket(room, snap.market, gm).items; } catch (e) { log(`  Its market catalogue wasn't added: ${e.message}`); } }
       // music: only into a game that has none yet
       if (snap.audio && !room.audio.tracks.length) room.audio = SB.loadAudio(snap.audio);
       if (wasBlank) {
@@ -2280,9 +2310,9 @@ export function startServer(opts = {}) {
         room.page = normalPage({ ...page, title: page.title || str(snap.page?.title || meta.title, 80), description: page.description || str(snap.page?.description || meta.description, 4000), banner: page.banner || okImage(snap.page?.banner) || '' });
       }
       for (const s of room.sockets) if (s.data?.isGM) s.emit('handouts', room.handouts);
-      sendSceneList(room); sendScene(room); sendSheets(room); sendNotes(room); sendAudio(room); sendSettings(room); sendPage(room); sendLibraryAll();
+      sendSceneList(room); sendScene(room); sendSheets(room); sendNotes(room); sendAudio(room); sendSettings(room); sendPage(room); sendMarket(room); sendLibraryAll();
       save(room);
-      const report = { title: str(meta.title, 80) || 'The module', scenes: scenesIn.length, notes: arr(snap.notes).length, handouts: arr(snap.handouts).length, sheets: sheetIds.size, tables: tablesIn, npcs: npcsIn, connect: connectIn, pdfs: docs.length, pictures: uploads };
+      const report = { title: str(meta.title, 80) || 'The module', scenes: scenesIn.length, notes: arr(snap.notes).length, handouts: arr(snap.handouts).length, sheets: sheetIds.size, tables: tablesIn, npcs: npcsIn, connect: connectIn, market: marketIn, pdfs: docs.length, pictures: uploads };
       log(`  Opened ${report.title} into ${room.id}: ${report.scenes} scenes, ${report.notes} notes, ${report.handouts} handouts, ${report.pdfs} PDFs`);
       return report;
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

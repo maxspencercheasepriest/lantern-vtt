@@ -218,7 +218,7 @@ async function onListClick(e) {
       await call(socket, 'settings:update', { ruleset: `p:${key}` });
       toast(`This campaign plays ${p.name} now`);
     } else if (e.target.closest('[data-remove]')) {
-      if (!confirm(`Remove ${p.name} from this server? Sheets made with it keep their numbers, but can't be drawn without it.`)) return;
+      if (!confirm(`Remove ${p.name} from this game? Sheets made with it keep their numbers, but can't be drawn without it.`)) return;
       await call(socket, 'plugins:remove', { key });
       toast(`${p.name} removed`);
     } else return;

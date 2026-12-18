@@ -469,6 +469,20 @@ test('props: sandboxed pages with shared storage, sharing, uploads', async () =>
         assert.ok((await listT).some((x) => x.id === 'case-aaaaaa'), 'still in the game it was used in');
       } finally { thaw.close(); }
     } finally { elsewhere.close(); }
+    // PDFs too: one added in this game isn't in another game's library
+    const pdfFd = new FormData();
+    pdfFd.append('file', new Blob([fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'handouts.pdf'))], { type: 'application/pdf' }), 'Secret Book.pdf');
+    const pdfId = (await (await fetch(`${URL}/api/library`, { method: 'POST', body: pdfFd, headers: { 'x-upload-token': g.uploadToken } })).json()).ids[0];
+    assert.ok(pdfId);
+    const libE = client();
+    try {
+      const gotLib = next(libE, 'library');
+      const le = await emit(libE, 'join', { room: 'elsewhere', name: 'Flick', gmPassword: 'secret' });
+      assert.ok(!(await gotLib).some((d) => d.id === pdfId), 'not listed in another game');
+      assert.equal((await fetch(`${URL}/api/library/${pdfId}.pdf?t=${le.uploadToken}`)).status, 404);
+      assert.equal((await emit(libE, 'library:delete', { id: pdfId })).error, 'No such document');
+    } finally { libE.close(); }
+    assert.ok((await emit(gm, 'library:delete', { id: pdfId })).ok);
     assert.ok((await emit(gm, 'prop:delete', { coll: id })).ok);
     assert.equal((await emit(gm, 'prop:delete', { coll: 'thaw' })).error, "Built-in props can't be deleted");
   } finally { gm.close(); pl.close(); other.close(); }
@@ -1075,10 +1089,16 @@ test('game plugins: the GM installs one, turns it on, plays its game; its rolls 
     try {
       await emit(other, 'join', { room: 'unplugged', name: 'Ben', gmPassword: 'secret' });
       assert.match((await emit(other, 'settings:update', { ruleset: rs })).error, /Turn that plugin on/);
-      const listed = (await emit(other, 'plugins:list', {})).plugins.find((p) => p.key === res.key);
-      assert.deepEqual([listed.on, listed.has.system, listed.has.panels], [false, true, 1]);
-      assert.match((await emit(other, 'plugins:remove', { key: res.key })).error, /Other campaigns on this server use it/);
+      // it was added in another game, so it isn't listed here and can't be turned on or removed from here
+      assert.ok(!(await emit(other, 'plugins:list', {})).plugins.some((p) => p.key === res.key));
+      assert.equal((await emit(other, 'plugins:enable', { key: res.key, on: true })).error, 'No such plugin');
+      assert.equal((await emit(other, 'plugins:remove', { key: res.key })).error, 'No such plugin');
     } finally { other.close(); }
+    // turned off, it's still listed in its own game
+    assert.ok((await emit(gm, 'settings:update', { ruleset: 'generic' })).ok);
+    assert.ok((await emit(gm, 'plugins:enable', { key: res.key, on: false })).ok);
+    const mine = (await emit(gm, 'plugins:list', {})).plugins.find((p) => p.key === res.key);
+    assert.deepEqual([mine.on, mine.has.system, mine.has.panels], [false, true, 1]);
     assert.equal((await fetch(`${URL}/api/plugins/${res.key}.zip?t=${pj.uploadToken}`)).status, 403);
     assert.equal((await fetch(`${URL}/api/plugins/${res.key}.zip?t=${gj.uploadToken}`)).headers.get('content-type'), 'application/zip');
   } finally { gm.close(); pl.close(); }

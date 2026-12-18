@@ -85,6 +85,15 @@ export class Library {
     try { this.docs = JSON.parse(fs.readFileSync(this.file, 'utf8')).docs || []; } catch { this.docs = []; }
     this.texts = new Map(); // id -> { pages: [text], folded: [text] } (loaded lazily)
     this.queue = Promise.resolve();
+    // PDFs added before 0.65.2 weren't tied to a game: give each to the games it's shared in (unshared ones stay
+    // in every game until a GM presses "Only this game")
+    let moved = false;
+    for (const d of this.docs) {
+      if (d.room || d.rooms) continue;
+      const shared = Object.keys(d.share || {});
+      if (shared.length) { d.rooms = shared; moved = true; }
+    }
+    if (moved) this.save();
     // finish anything interrupted by a restart
     for (const d of this.docs) if (d.status === 'indexing' || d.status === 'queued') this.index(d.id);
   }
@@ -113,7 +122,11 @@ export class Library {
   /** A new game started from a ready-made one: the players can see what the old game's players could. */
   copyShares(from, to) {
     let n = 0;
-    for (const d of this.docs) if (d.share?.[from] !== undefined) { d.share[to] = JSON.parse(JSON.stringify(d.share[from])); n++; }
+    for (const d of this.docs) {
+      if (d.share?.[from] !== undefined) { d.share[to] = JSON.parse(JSON.stringify(d.share[from])); n++; }
+      const g = this.gamesOf(d);
+      if (g.includes(from) && !g.includes(to)) { d.rooms = [...(d.rooms || []), to]; n++; }
+    }
     if (n) { this.save(); this.onChange(); }
     return n;
   }
@@ -121,8 +134,46 @@ export class Library {
   scenarioPath(doc) { return path.join(this.dir, `${doc.id}.scenario.json`); }
   textPath(doc) { return path.join(this.dir, `${doc.id}.text.json`); }
 
+  /** The games a PDF belongs to (the one it was added in, plus games it came to with a module). [] = every game (from before 0.65.2). */
+  gamesOf(doc) { return [...new Set([doc.room, ...(doc.rooms || [])].filter(Boolean))]; }
+  /** Is this PDF part of that game's library? */
+  inGame(doc, room) { const g = this.gamesOf(doc); return !g.length || g.includes(room); }
+  /** Make a PDF part of another game's library too (a module brought it, or a game was copied). */
+  addRoom(id, room) {
+    const d = this.get(id);
+    if (!d || !room || this.gamesOf(d).includes(room) || !this.gamesOf(d).length) return false;
+    d.rooms = [...(d.rooms || []), String(room).slice(0, 64)];
+    this.save(); this.onChange();
+    return true;
+  }
+  /** Keep a PDF to one game only (for ones from before 0.65.2 that every game lists). */
+  onlyIn(id, room) {
+    const d = this.get(id);
+    if (!d) throw new Error('No such document');
+    d.room = String(room).slice(0, 64); delete d.rooms;
+    for (const k of Object.keys(d.share || {})) if (k !== d.room) delete d.share[k];
+    this.save(); this.onChange();
+  }
+  /** Delete from one game: if other games have it too, it only leaves this one. */
+  removeFrom(id, room) {
+    const d = this.get(id);
+    if (!d) throw new Error('No such document');
+    const games = this.gamesOf(d);
+    if (games.length > 1 && games.includes(room)) {
+      if (d.room === room) { d.room = (d.rooms || []).find((r) => r !== room); }
+      d.rooms = (d.rooms || []).filter((r) => r !== room && r !== d.room);
+      if (!d.rooms.length) delete d.rooms;
+      if (d.share) delete d.share[room];
+      this.save(); this.onChange();
+      return false;
+    }
+    this.remove(id);
+    return true;
+  }
+
   canSee(doc, room, viewer) {
     if (!doc) return false;
+    if (!this.inGame(doc, room)) return false;
     if (viewer.isGM) return true;
     if (doc.status !== 'ready') return false;
     const s = doc.share?.[room];
@@ -134,7 +185,7 @@ export class Library {
     return this.docs.filter((d) => this.canSee(d, room, viewer)).map((d) => ({
       id: d.id, title: d.title, pages: d.pages, size: d.size, status: d.status, progress: d.progress,
       textPages: d.textPages, uploadedAt: d.uploadedAt, error: d.error,
-      ...(viewer.isGM ? { share: d.share?.[room] ?? 'none' } : {}),
+      ...(viewer.isGM ? { share: d.share?.[room] ?? 'none', everywhere: !this.gamesOf(d).length } : {}),
     }));
   }
 

@@ -13,6 +13,15 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lantern-test-'));
 let proc;
 
 before(async () => {
+  // two props uploaded before 0.66.0 (no game of their own): one was shown in "thawgame", one never used
+  for (const id of ['case-aaaaaa', 'papers-bbbbbb']) {
+    fs.mkdirSync(path.join(dataDir, 'props', id), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'props', id, 'index.html'), `<html><head><title>${id}</title></head></html>`);
+  }
+  fs.writeFileSync(path.join(dataDir, 'props', 'props.json'), JSON.stringify({ collections: [{ id: 'case-aaaaaa', title: 'Case' }, { id: 'papers-bbbbbb', title: 'Papers' }] }));
+  fs.mkdirSync(path.join(dataDir, 'rooms'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'rooms', 'thawgame.json'), JSON.stringify({ id: 'thawgame', settings: { ruleset: 'cpr' },
+    chat: [{ id: 'm1', kind: 'prop', coll: 'case-aaaaaa', file: 'index.html', text: 'Case', ts: 1 }] }));
   proc = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT, GM_PASSWORD: 'secret', DATA_DIR: dataDir }, stdio: 'pipe' });
   await new Promise((resolve, reject) => {
     proc.stdout.on('data', (d) => d.toString().includes('running') && resolve());
@@ -430,6 +439,36 @@ test('props: sandboxed pages with shared storage, sharing, uploads', async () =>
     const c = list.find((x) => x.id === id);
     assert.equal(c.pages[0].title, 'Ship Console');
     assert.match(await (await fetch(`${URL}/p/${g.propKey}/${id}/index.html`)).text(), /Ship Console/);
+    // an uploaded prop belongs to the game it was added in: another game doesn't list, open or delete it
+    const elsewhere = client();
+    try {
+      const listE = next(elsewhere, 'props');
+      const e = await emit(elsewhere, 'join', { room: 'elsewhere', name: 'Flick', gmPassword: 'secret' });
+      const theirs = await listE;
+      assert.ok(!theirs.some((x) => x.id === id), 'not listed in another game');
+      assert.equal((await fetch(`${URL}/p/${e.propKey}/${id}/index.html`)).status, 404);
+      assert.equal((await emit(elsewhere, 'prop:delete', { coll: id })).error, 'No such prop');
+      // old props: the one shown in thawgame is now only there; the unused one is everywhere until "Only this game"
+      assert.ok(!theirs.some((x) => x.id === 'case-aaaaaa'));
+      assert.ok(theirs.find((x) => x.id === 'papers-bbbbbb')?.everywhere);
+      assert.ok(!list.some((x) => x.id === 'case-aaaaaa'));
+      assert.ok(list.find((x) => x.id === 'papers-bbbbbb'));
+      const mine = next(gm, 'props');
+      assert.ok((await emit(gm, 'prop:only-here', { coll: 'papers-bbbbbb' })).ok);
+      assert.equal((await mine).find((x) => x.id === 'papers-bbbbbb')?.everywhere, false);
+      const again = client();
+      try {
+        const after = next(again, 'props');
+        await emit(again, 'join', { room: 'elsewhere', name: 'Flick', gmPassword: 'secret' });
+        assert.ok(!(await after).some((x) => x.id === 'papers-bbbbbb'), 'gone from other games');
+      } finally { again.close(); }
+      const thaw = client();
+      try {
+        const listT = next(thaw, 'props');
+        await emit(thaw, 'join', { room: 'thawgame', name: 'Flick', gmPassword: 'secret' });
+        assert.ok((await listT).some((x) => x.id === 'case-aaaaaa'), 'still in the game it was used in');
+      } finally { thaw.close(); }
+    } finally { elsewhere.close(); }
     assert.ok((await emit(gm, 'prop:delete', { coll: id })).ok);
     assert.equal((await emit(gm, 'prop:delete', { coll: 'thaw' })).error, "Built-in props can't be deleted");
   } finally { gm.close(); pl.close(); other.close(); }

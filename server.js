@@ -1304,6 +1304,9 @@ export function startServer(opts = {}) {
   const plugins = new GamePlugins(DATA_DIR);
   const EXAMPLE_PLUGIN = path.join(__dirname, 'examples', 'plugins', 'hearth');
   const pluginsOf = (room) => (Array.isArray(room.settings?.plugins) ? room.settings.plugins : []);
+  // plugins added to this game but turned off: still listed here (and only here) so the GM can turn them back on
+  const pluginsOffIn = (room) => (Array.isArray(room.settings?.pluginsOff) ? room.settings.pluginsOff : []);
+  const pluginsKnown = (room) => [...new Set([...pluginsOf(room), ...pluginsOffIn(room)])];
   /** Make an installed plugin's ruleset pickable and its panels a prop collection. */
   function registerPlugin(p) {
     const m = p.manifest;
@@ -1317,16 +1320,16 @@ export function startServer(opts = {}) {
   /** Every campaign that uses a plugin (in memory or on disk). */
   function campaignsUsing(key) {
     const out = new Set();
-    for (const r of rooms.values()) if (pluginsOf(r).includes(key)) out.add(r.id);
+    for (const r of rooms.values()) if (pluginsKnown(r).includes(key)) out.add(r.id);
     try {
       for (const f of fs.readdirSync(ROOMS_DIR)) {
         if (!f.endsWith('.json') || rooms.has(f.slice(0, -5))) continue;
-        try { if (JSON.parse(fs.readFileSync(path.join(ROOMS_DIR, f), 'utf8')).settings?.plugins?.includes(key)) out.add(f.slice(0, -5)); } catch { /* unreadable */ }
+        try { const st = JSON.parse(fs.readFileSync(path.join(ROOMS_DIR, f), 'utf8')).settings; if (pluginsKnown({ settings: st }).includes(key)) out.add(f.slice(0, -5)); } catch { /* unreadable */ }
       }
     } catch { /* no rooms yet */ }
     return [...out];
   }
-  /** Props uploaded before 0.66.0 weren't tied to a game, so every game listed them. Give each to the games that
+  /** Props uploaded before 0.65.1 weren't tied to a game, so every game listed them. Give each to the games that
    * have used it (shown it, saved state in it, or posted it to chat); one no game has touched stays everywhere
    * until a GM presses "Only this game". */
   function claimOldProps() {
@@ -2197,7 +2200,9 @@ export function startServer(opts = {}) {
         fs.copyFileSync(path.join(tmp, `${id}.pdf`), path.join(library.dir, `${id}.pdf`));
         docs.push({ id, title: str(info.title, 120) || 'PDF', pages: num(info.pages, 0, 0, 100000), size: fs.statSync(path.join(library.dir, `${id}.pdf`)).size, uploadedAt: Date.now(), share: {} });
       }
+      for (const d of docs) d.room = room.id;
       library.adopt(docs);
+      for (const id of pdfs) library.addRoom(id, room.id); // one that was already here joins this game too
       for (const p of arr(meta.pdfs)) if (p?.share === 'all' && library.get(p.id)) library.update(p.id, room.id, { share: 'all' });
       // the GM's characters (the module's NPCs), with new ids; tokens follow them
       const sheetIds = new Map();
@@ -2333,6 +2338,8 @@ export function startServer(opts = {}) {
     const t = tokenInfo(req);
     if (!t) return res.status(401).end();
     if (!t.isGM) return res.status(403).end();
+    const doc = library.get(req.params.id);
+    if (!doc || !library.inGame(doc, t.room)) return res.status(404).json({ error: 'No such PDF' });
     const r = library.scenario(req.params.id);
     if (!r) return res.status(404).json({ error: 'Not analysed yet' });
     res.set('Cache-Control', 'no-store');
@@ -3156,7 +3163,8 @@ export function startServer(opts = {}) {
 
     // ----- game plugins -----
     socket.on('plugins:list', gmOnly((p, ack) => {
-      ok(ack, { plugins: plugins.list().map((x) => ({
+      // only the plugins added to this game: one added in another game isn't listed here
+      ok(ack, { plugins: plugins.list().filter((x) => pluginsKnown(room).includes(x.key)).map((x) => ({
         key: x.key, installed: x.installed, by: x.by, on: pluginsOf(room).includes(x.key),
         name: x.manifest.name, id: x.manifest.id, version: x.manifest.version, author: x.manifest.author, about: x.manifest.about, licence: x.manifest.licence,
         has: { system: !!x.manifest.system, rolls: Object.keys(x.manifest.rolls).length + x.manifest.quickRolls.length, rules: x.manifest.rules.length, stamps: x.manifest.stamps.length, panels: x.manifest.panels.length },
@@ -3164,22 +3172,27 @@ export function startServer(opts = {}) {
     }));
     socket.on('plugins:enable', gmOnly((p, ack) => {
       const key = str(p.key, 12);
-      if (!plugins.get(key)) throw new Error('No such plugin');
+      if (!plugins.get(key) || !pluginsKnown(room).includes(key)) throw new Error('No such plugin');
       const on = p.on !== false;
       if (!on && room.settings.ruleset === pluginRuleset(key)) throw new Error('This campaign plays this plugin’s game: pick another ruleset first (Scene tab)');
       const list = pluginsOf(room).filter((k) => k !== key);
       room.settings.plugins = on ? [...list, key].slice(-20) : list;
+      const off = pluginsOffIn(room).filter((k) => k !== key);
+      room.settings.pluginsOff = on ? off : [...off, key].slice(-40);
       sendPlugins(room); sendSettings(room); sendProps(room); save(room); ok(ack);
     }));
     socket.on('plugins:remove', gmOnly((p, ack) => {
       const key = str(p.key, 12);
-      const using = campaignsUsing(key).filter((id) => id !== room.id);
-      if (using.length) throw new Error(`Other campaigns on this server use it (${using.slice(0, 3).join(', ')}${using.length > 3 ? '…' : ''}), so it stays installed. Turn it off here instead.`);
+      if (!pluginsKnown(room).includes(key)) throw new Error('No such plugin');
       if (room.settings.ruleset === pluginRuleset(key)) throw new Error('This campaign plays this plugin’s game: pick another ruleset first (Scene tab)');
-      plugins.remove(key);
-      delete RULESETS[pluginRuleset(key)];
-      props.unlink(`plugin-${key}`);
       room.settings.plugins = pluginsOf(room).filter((k) => k !== key);
+      room.settings.pluginsOff = pluginsOffIn(room).filter((k) => k !== key);
+      // other games that have it keep it; the last one to remove it takes it off the server
+      if (!campaignsUsing(key).filter((id) => id !== room.id).length) {
+        plugins.remove(key);
+        delete RULESETS[pluginRuleset(key)];
+        props.unlink(`plugin-${key}`);
+      }
       sendPlugins(room); sendSettings(room); sendProps(room); save(room); ok(ack);
     }));
 
@@ -3861,7 +3874,7 @@ export function startServer(opts = {}) {
       for (const r of room.propStreams.get(id) || []) r.write('event: reset\ndata: {}\n\n');
       save(room); ok(ack);
     }));
-    // a prop from before 0.66.0 that every game lists: keep it to this game only
+    // a prop from before 0.65.1 that every game lists: keep it to this game only
     socket.on('prop:only-here', gmOnly((p, ack) => {
       const c = propColl(room, str(p.coll, 60));
       if (!c || c.builtin) throw new Error('No such prop');
@@ -3878,20 +3891,24 @@ export function startServer(opts = {}) {
     }));
 
     // ----- PDF library -----
+    // a PDF of this game (one from another game is "No such document")
+    const myDoc = (id) => { const d = library.get(str(id, 32)); if (!d || !library.inGame(d, room.id)) throw new Error('No such document'); return d; };
     socket.on('library:update', gmOnly((p, ack) => {
+      myDoc(p.id);
       library.update(str(p.id, 32), room.id, {
         title: typeof p.title === 'string' ? p.title : undefined,
         ...('share' in p ? { share: p.share === 'all' ? 'all' : Array.isArray(p.share) ? p.share.map(cleanName) : null } : {}),
       });
       ok(ack);
     }));
-    socket.on('library:delete', gmOnly((p, ack) => { library.remove(str(p.id, 32)); ok(ack); }));
-    socket.on('library:reindex', gmOnly((p, ack) => { library.index(str(p.id, 32)); ok(ack); }));
+    socket.on('library:delete', gmOnly((p, ack) => { library.removeFrom(myDoc(p.id).id, room.id); ok(ack); }));
+    socket.on('library:only-here', gmOnly((p, ack) => { library.onlyIn(myDoc(p.id).id, room.id); ok(ack); }));
+    socket.on('library:reindex', gmOnly((p, ack) => { library.index(myDoc(p.id).id); ok(ack); }));
     // scenario prep: analyse in the background, report progress, say when it's ready
     socket.on('library:analyse', gmOnly((p, ack) => {
       const id = str(p.id, 32);
       const doc = library.get(id);
-      if (!doc) throw new Error('No such PDF');
+      if (!doc || !library.inGame(doc, room.id)) throw new Error('No such PDF');
       if (doc.status !== 'ready') throw new Error('Wait until the PDF has finished indexing');
       if (!p.force && library.scenario(id)) return ok(ack, { state: 'ready' });
       if (p.force) fs.rm(library.scenarioPath(doc), { force: true }, () => {});

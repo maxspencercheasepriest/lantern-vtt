@@ -55,7 +55,7 @@ export class Props {
 
   list() { return this.all().map((c) => ({ id: c.id, title: c.title, builtin: !!c.builtin, plugin: !!c.plugin, everywhere: !c.builtin && !c.rooms, pages: this.pages(c) })); }
 
-  /** Which games an uploaded collection belongs to (ids). Collections added before 0.66.0 have none: every game sees them. */
+  /** Which games an uploaded collection belongs to (ids). Collections added before 0.65.1 have none: every game sees them. */
   setRooms(id, rooms) {
     const c = this.uploaded.find((x) => x.id === id);
     if (!c) throw new Error('No such prop');

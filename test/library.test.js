@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { io } from 'socket.io-client';
 import { fileURLToPath } from 'node:url';
-import { parseQuery, fold } from '../library.js';
+import { parseQuery, fold, Library } from '../library.js';
 
 const PORT = 3998;
 const URL = `http://localhost:${PORT}`;
@@ -95,4 +95,29 @@ test('upload, index, share, search, access control', async () => {
   } finally {
     gm.close(); pl.close(); other.close();
   }
+});
+
+test('PDFs belong to their games; old ones go to the games they were shared in', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lantern-lib-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'library'));
+    const doc = (id, extra) => ({ id, title: id, status: 'ready', share: {}, ...extra });
+    fs.writeFileSync(path.join(dir, 'library', 'library.json'), JSON.stringify({ docs: [
+      doc('aaaaaaaa', { share: { thaw: 'all' } }), doc('bbbbbbbb'), doc('cccccccc', { room: 'thaw' }),
+    ] }));
+    const lib = new Library(dir);
+    const gm = { isGM: true, name: 'Flick' };
+    const ids = (room) => lib.listFor(room, gm).map((d) => d.id).sort();
+    assert.deepEqual(ids('thaw'), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
+    assert.deepEqual(ids('other'), ['bbbbbbbb'], 'only the never-shared old one is everywhere');
+    assert.equal(lib.listFor('other', gm)[0].everywhere, true);
+    lib.onlyIn('bbbbbbbb', 'thaw');
+    assert.deepEqual(ids('other'), []);
+    // a module brings a PDF into another game; deleting it there leaves the first game's copy
+    assert.ok(lib.addRoom('cccccccc', 'other'));
+    assert.deepEqual(ids('other'), ['cccccccc']);
+    assert.equal(lib.removeFrom('cccccccc', 'other'), false);
+    assert.deepEqual(ids('other'), []);
+    assert.deepEqual(ids('thaw'), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -24,7 +24,8 @@ export const CATEGORIES = [
   ['vehicles', 'Vehicles'], ['services', 'Travel and services'], ['other', 'Other'],
 ];
 const CAT_IDS = new Set(CATEGORIES.map(([k]) => k));
-export const catName = (k) => (CATEGORIES.find(([id]) => id === k) || [k, k])[1];
+// a category of the GM's own ("augments") is shown with a capital letter
+export const catName = (k) => (CATEGORIES.find(([id]) => id === k) || [k, String(k || '').replace(/^./, (c) => c.toUpperCase())])[1];
 
 export const STARPORTS = ['A', 'B', 'C', 'D', 'E', 'X'];
 /** Off-world goods a starport brings in, by class: the highest TL it imports (0 = only the world's own). */

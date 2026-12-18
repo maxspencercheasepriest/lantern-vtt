@@ -55,18 +55,19 @@ function renderList() {
   }
   const sorted = [...docs].sort((a, b) => a.title.localeCompare(b.title));
   ul.innerHTML = sorted.map((d) => {
+    const own = store.isGM && d.share !== undefined; // GM controls only for your own PDFs (others' are shown to you like a player)
     const status = d.status === 'ready'
       ? (d.textPages === 0 ? '<span class="warn">No searchable text — probably a scan</span>' : '')
       : d.status === 'error' ? `<span class="bad">${esc(d.error || 'Failed')}</span>`
       : `<span class="prog"><span style="width:${Math.round((d.progress || 0) * 100)}%"></span></span><span class="muted">${d.status === 'queued' ? 'Waiting to index…' : `Indexing… ${Math.round((d.progress || 0) * 100)}%`}</span>`;
     return `<li data-id="${d.id}" class="${d.status === 'ready' ? '' : 'pending'}">
-      <button class="open" ${d.status === 'ready' || store.isGM ? '' : 'disabled'} title="Open">
+      <button class="open" ${d.status === 'ready' || own ? '' : 'disabled'} title="Open">
         <span class="t">${esc(d.title)}</span>
-        <span class="m">${d.pages ? `${d.pages} pages · ` : ''}${fmtSize(d.size)}${store.isGM ? ` · <span class="share ${d.share === 'none' ? '' : 'on'}">${esc(shareLabel(d.share))}</span>${d.everywhere ? ' · every game' : ''}` : ''}</span>
+        <span class="m">${d.pages ? `${d.pages} pages · ` : ''}${fmtSize(d.size)}${own ? ` · <span class="share ${d.share === 'none' ? '' : 'on'}">${esc(shareLabel(d.share))}</span>${d.everywhere ? ' · every game' : ''}` : ''}</span>
         ${status ? `<span class="s">${status}</span>` : ''}
       </button>
-      ${store.isGM && d.status === 'ready' ? '<button class="prep" title="Prep this scenario: notes, handouts and maps">Prep</button>' : ''}
-      ${store.isGM ? '<button class="gear" title="Sharing & settings">⚙</button>' : ''}
+      ${own && d.status === 'ready' ? '<button class="prep" title="Prep this scenario: notes, handouts and maps">Prep</button>' : ''}
+      ${own ? '<button class="gear" title="Sharing & settings">⚙</button>' : ''}
     </li>`;
   }).join('');
   for (const li of ul.querySelectorAll('li[data-id]')) {
@@ -192,7 +193,7 @@ function openSettings(id) {
         <p class="muted small">Players can open, read and search what you share. Other campaigns have their own sharing.</p>
         <div class="row"><button class="btn primary" data-act="save">Save</button><span style="flex:1"></span>
           <button class="btn ghost" data-act="reindex" title="Read the text again">Re-index</button>
-          ${d.everywhere ? '<button class="btn ghost" data-act="only-here" title="Added before PDFs belonged to one game, so every game lists it">Only this game</button>' : ''}
+          ${d.claimable ? '<button class="btn ghost" data-act="only-here" title="Added before uploads belonged to one game and one person">Keep for me in this game</button>' : ''}
           <button class="btn ghost danger" data-act="delete">Delete</button></div>
         <p class="muted small">${d.pages ? `${d.pages} pages, ${d.textPages ?? '?'} with text` : ''} · ${fmtSize(d.size)} · added ${new Date(d.uploadedAt).toLocaleDateString()}</p>
       </div>`;
@@ -221,7 +222,7 @@ function openSettings(id) {
     };
     q('[data-act=reindex]').onclick = () => call(socket, 'library:reindex', { id }).then(() => toast('Re-indexing…'), (e) => toast(e.message, true));
     q('[data-act=only-here]')?.addEventListener('click', () => {
-      if (confirm(`Keep "${d.title}" in this game only? Every other game stops listing it.`)) call(socket, 'library:only-here', { id }).then(() => { toast('Now only in this game'); w.close(); }, (e) => toast(e.message, true));
+      if (confirm(`Keep "${d.title}" for you, in this game only? Other games and other GMs stop seeing it (players still see what you share).`)) call(socket, 'library:only-here', { id }).then(() => { toast('Now yours, in this game only'); w.close(); }, (e) => toast(e.message, true));
     });
     q('[data-act=delete]').onclick = async () => {
       if (!confirm(`Delete "${d.title}" from this game's library?`)) return;

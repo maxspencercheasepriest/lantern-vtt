@@ -139,18 +139,25 @@ export class Library {
   /** Is this PDF part of that game's library? */
   inGame(doc, room) { const g = this.gamesOf(doc); return !g.length || g.includes(room); }
   /** Make a PDF part of another game's library too (a module brought it, or a game was copied). */
-  addRoom(id, room) {
+  addRoom(id, room, by = '') {
     const d = this.get(id);
-    if (!d || !room || this.gamesOf(d).includes(room) || !this.gamesOf(d).length) return false;
-    d.rooms = [...(d.rooms || []), String(room).slice(0, 64)];
-    this.save(); this.onChange();
-    return true;
+    if (!d || !room) return false;
+    let changed = false;
+    if (this.gamesOf(d).length && !this.gamesOf(d).includes(room)) { d.rooms = [...(d.rooms || []), String(room).slice(0, 64)]; changed = true; }
+    if (by && d.by && d.by !== by && !(d.owners || []).includes(by)) { d.owners = [...(d.owners || []), String(by).slice(0, 32)].slice(-50); changed = true; }
+    if (changed) { this.save(); this.onChange(); }
+    return changed;
   }
+  /** Is this person one of the PDF's owners? Only matters when uploads are their uploader's (`ownUploads`, Lantern Plus). */
+  owns(doc, viewer) { return !this.ownUploads || !doc.by || doc.by === viewer.name || (doc.owners || []).includes(viewer.name); }
+  /** May this GM manage the PDF here: in this game, and theirs. */
+  mine(doc, room, viewer) { return !!doc && !!viewer.isGM && this.inGame(doc, room) && this.owns(doc, viewer); }
   /** Keep a PDF to one game only (for ones from before 0.65.2 that every game lists). */
-  onlyIn(id, room) {
+  onlyIn(id, room, by = '') {
     const d = this.get(id);
     if (!d) throw new Error('No such document');
     d.room = String(room).slice(0, 64); delete d.rooms;
+    if (by) { d.by = String(by).slice(0, 32); delete d.owners; }
     for (const k of Object.keys(d.share || {})) if (k !== d.room) delete d.share[k];
     this.save(); this.onChange();
   }
@@ -174,7 +181,7 @@ export class Library {
   canSee(doc, room, viewer) {
     if (!doc) return false;
     if (!this.inGame(doc, room)) return false;
-    if (viewer.isGM) return true;
+    if (viewer.isGM && this.owns(doc, viewer)) return true;
     if (doc.status !== 'ready') return false;
     const s = doc.share?.[room];
     return s === 'all' || (Array.isArray(s) && s.includes(viewer.name));
@@ -185,7 +192,7 @@ export class Library {
     return this.docs.filter((d) => this.canSee(d, room, viewer)).map((d) => ({
       id: d.id, title: d.title, pages: d.pages, size: d.size, status: d.status, progress: d.progress,
       textPages: d.textPages, uploadedAt: d.uploadedAt, error: d.error,
-      ...(viewer.isGM ? { share: d.share?.[room] ?? 'none', everywhere: !this.gamesOf(d).length } : {}),
+      ...(viewer.isGM && this.owns(d, viewer) ? { share: d.share?.[room] ?? 'none', everywhere: !this.gamesOf(d).length, claimable: !this.gamesOf(d).length || (!!this.ownUploads && !d.by) } : {}),
     }));
   }
 

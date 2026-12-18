@@ -56,16 +56,17 @@ export class Props {
   list() { return this.all().map((c) => ({ id: c.id, title: c.title, builtin: !!c.builtin, plugin: !!c.plugin, everywhere: !c.builtin && !c.rooms, pages: this.pages(c) })); }
 
   /** Which games an uploaded collection belongs to (ids). Collections added before 0.65.1 have none: every game sees them. */
-  setRooms(id, rooms) {
+  setRooms(id, rooms, by) {
     const c = this.uploaded.find((x) => x.id === id);
     if (!c) throw new Error('No such prop');
     c.rooms = [...new Set(rooms.map(String))].slice(0, 50);
+    if (by) c.by = String(by).slice(0, 60);
     this.save();
     return c;
   }
 
   /** Add a collection from uploaded files: [{ name, data: Buffer }]. A single .zip is unpacked. `rooms` = the games it's for. */
-  add(files, title, rooms) {
+  add(files, title, rooms, by) {
     let entries = [];
     if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
       const unz = unzipSync(new Uint8Array(files[0].data), { filter: (f) => !f.name.endsWith('/') });
@@ -91,6 +92,7 @@ export class Props {
     }
     const c = { id, title: String(title || entries.find((e) => /\.html?$/i.test(e.name)).name.replace(/\.[^.]+$/, '')).slice(0, 80) };
     if (Array.isArray(rooms)) c.rooms = [...new Set(rooms.map(String))];
+    if (by) c.by = String(by).slice(0, 60); // who added it (Lantern Plus keeps it to them)
     this.uploaded.push(c);
     this.save();
     return c;

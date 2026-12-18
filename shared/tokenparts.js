@@ -110,3 +110,28 @@ export function placeSlots(slots, sizeOf) {
   if (slots.hat) { const w = L.head * slots.hat.u; const s = sizeOf(slots.hat); add('hat', slots.hat, cx - w / 2, cy - ((s.h / s.w) * w) / 2, w); }
   return out;
 }
+
+// Moving parts by hand (the part maker's drag, nudge and size): { slot: { dx, dy, scale } }, in the 512 px square.
+// The hat moves with the head. The base never moves. Only the finished picture is saved, so this never reaches a server.
+export const ADJUST = { slots: ['jacket', 'head', 'hat', 'left', 'right', 'both'], move: 256, minScale: 0.4, maxScale: 2.5 };
+const clampNum = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+/** One slot's adjustment, made safe (null when it does nothing). */
+export function cleanAdjust(a) {
+  if (!a || typeof a !== 'object') return null;
+  const dx = Math.round(clampNum(a.dx, -ADJUST.move, ADJUST.move, 0)), dy = Math.round(clampNum(a.dy, -ADJUST.move, ADJUST.move, 0));
+  const scale = Math.round(clampNum(a.scale, ADJUST.minScale, ADJUST.maxScale, 1) * 100) / 100;
+  return dx || dy || scale !== 1 ? { dx, dy, scale } : null;
+}
+/** placeSlots' list with the hand adjustments applied (sizes change about each part's centre). */
+export function adjustPlaced(placed, adjust = {}) {
+  const head = cleanAdjust(adjust.head);
+  return placed.map((x) => {
+    if (!ADJUST.slots.includes(x.slot)) return x;
+    const a = cleanAdjust(adjust[x.slot]) || { dx: 0, dy: 0, scale: 1 };
+    let { dx, dy } = a;
+    if (x.slot === 'hat' && head) { dx += head.dx; dy += head.dy; }
+    if (!dx && !dy && a.scale === 1) return x;
+    const w = x.w * a.scale, h = x.h * a.scale;
+    return { ...x, x: x.x + x.w / 2 - w / 2 + dx, y: x.y + x.h / 2 - h / 2 + dy, w, h };
+  });
+}

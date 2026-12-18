@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NPC_TYPES, PART_KINDS, partsOf, partPath, randomNpc, placeSlots, LAYOUT } from '../shared/tokenparts.js';
+import { NPC_TYPES, PART_KINDS, partsOf, partPath, randomNpc, placeSlots, adjustPlaced, cleanAdjust, LAYOUT } from '../shared/tokenparts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', 'public', 'tokenparts');
@@ -69,4 +69,24 @@ test('placing a token keeps it inside the square', () => {
     for (const a of ['left', 'right', 'both']) if (at(a) >= 0) assert.ok(at(a) < at('jacket'), `${key}: the jacket goes over ${a}`);
     for (const a of ['left', 'right', 'both']) if (at(a) >= 0) assert.ok(at(a) > at('base') && at(a) < at('head'), `${key}: ${a} is between base and head`);
   }
+});
+
+test('parts moved by hand: offsets and sizes, the hat follows the head, the base stays put', () => {
+  const sizeOf = (p) => ({ w: p.w, h: p.h });
+  const s = randomNpc(manifest, 'pirate', seeded(7));
+  s.hat = s.hat || partsOf(manifest).find((p) => p.kind === 'hat');
+  const placed = placeSlots(s, sizeOf);
+  const at = (list, n) => list.find((x) => x.slot === n);
+  assert.deepEqual(adjustPlaced(placed, {}), placed);
+  const moved = adjustPlaced(placed, { jacket: { dx: 12, dy: -5, scale: 1 }, head: { dx: 3, dy: 4 }, hat: { dx: 1, dy: 0, scale: 2 }, base: { dx: 50 } });
+  assert.equal(at(moved, 'jacket').x, at(placed, 'jacket').x + 12);
+  assert.equal(at(moved, 'jacket').y, at(placed, 'jacket').y - 5);
+  assert.equal(at(moved, 'head').x, at(placed, 'head').x + 3);
+  const h0 = at(placed, 'hat'), h1 = at(moved, 'hat');
+  assert.equal(h1.w, h0.w * 2);
+  assert.ok(Math.abs((h1.x + h1.w / 2) - (h0.x + h0.w / 2 + 4)) < 1e-9, 'the hat follows the head and grows about its centre');
+  assert.deepEqual(at(moved, 'base'), at(placed, 'base'));
+  assert.deepEqual(moved.map((x) => x.slot), placed.map((x) => x.slot), 'moving never changes the drawing order');
+  assert.equal(cleanAdjust({ dx: 0, dy: 0, scale: 1 }), null);
+  assert.deepEqual(cleanAdjust({ dx: 9999, dy: 'x', scale: 99 }), { dx: 256, dy: 0, scale: 2.5 });
 });

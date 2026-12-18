@@ -72,10 +72,12 @@ function render() {
     <div class="propcoll" data-coll="${esc(c.id)}">
       <div class="head">
         <b>${esc(c.title)}</b>${c.plugin ? '<span class="tag">plugin</span>' : c.builtin ? '<span class="tag">built in</span>' : ''}
+        ${store.isGM && c.everywhere ? '<span class="tag" title="Added before props belonged to one game">every game</span>' : ''}
         ${store.isGM ? `<span class="muted small share">${shown ? `${shown} of ${c.pages.length} pages shown to players` : 'Nothing shown to players yet'}</span>` : ''}
         ${store.isGM ? `<span class="acts">
           ${shown ? '<button class="linkish" data-a="unshare" title="Take every page away from players (they keep what they saw)">Unshare all</button>' : ''}
           <button class="linkish" data-a="reset" title="Forget everything this prop has saved: purses, edits, progress">Reset</button>
+          ${c.everywhere ? '<button class="linkish" data-a="only-here" title="This prop was added before props belonged to one game, so every game lists it">Only this game</button>' : ''}
           ${c.builtin ? '' : '<button class="linkish danger" data-a="delete">Delete</button>'}
         </span>` : ''}
       </div>
@@ -97,6 +99,9 @@ function render() {
     div.querySelector('[data-a=reset]').onclick = () => {
       if (confirm(`Reset "${c.title}"? Everything it has saved (money, edits, progress) goes back to the start for everyone.`)) call(socket, 'prop:reset', { coll }).then(() => toast('Reset'), err);
     };
+    div.querySelector('[data-a=only-here]')?.addEventListener('click', () => {
+      if (confirm(`Keep "${c.title}" in this game only? Every other game stops listing it.`)) call(socket, 'prop:only-here', { coll }).then(() => toast('Now only in this game'), err);
+    });
     div.querySelector('[data-a=delete]')?.addEventListener('click', () => {
       if (confirm(`Delete the prop "${c.title}" from this server?`)) call(socket, 'prop:delete', { coll }).catch(err);
     });

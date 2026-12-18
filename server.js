@@ -1297,7 +1297,8 @@ export function startServer(opts = {}) {
   // ---------- props (interactive in-world screens; see props.js) ----------
   // built-in props belong to one game: the Thaw kit only appears in Cyberpunk RED campaigns
   const props = new Props(DATA_DIR, [{ id: 'thaw', title: 'Thaw (Cyberpunk RED)', dir: path.join(__dirname, 'public', 'handouts', 'thaw'), rulesets: ['cpr'] }]);
-  const propsAllowed = (room, c) => !!c && (c.plugin ? pluginsOf(room).includes(c.plugin) : !c.rulesets || c.rulesets.includes(room.settings.ruleset));
+  // uploaded props belong to the game they were added in (`rooms`); built-in ones to their game system
+  const propsAllowed = (room, c) => !!c && (c.plugin ? pluginsOf(room).includes(c.plugin) : (!c.rulesets || c.rulesets.includes(room.settings.ruleset)) && (!c.rooms || c.rooms.includes(room.id)));
 
   // ---------- game plugins (plugins.js, shared/plugin.js): sheets, dice, rules, stamps and panels ----------
   const plugins = new GamePlugins(DATA_DIR);
@@ -1325,6 +1326,29 @@ export function startServer(opts = {}) {
     } catch { /* no rooms yet */ }
     return [...out];
   }
+  /** Props uploaded before 0.66.0 weren't tied to a game, so every game listed them. Give each to the games that
+   * have used it (shown it, saved state in it, or posted it to chat); one no game has touched stays everywhere
+   * until a GM presses "Only this game". */
+  function claimOldProps() {
+    const old = props.uploaded.filter((c) => !c.rooms);
+    if (!old.length) return;
+    const found = new Map(old.map((c) => [c.id, new Set()]));
+    const look = (id, r) => {
+      for (const [coll, set] of found) {
+        if (r.propShares?.[coll] && Object.keys(r.propShares[coll]).length) set.add(id);
+        else if (r.propState?.[coll] && Object.keys(r.propState[coll].state || {}).length) set.add(id);
+        else if (Array.isArray(r.chat) && r.chat.some((m) => m?.kind === 'prop' && m.coll === coll)) set.add(id);
+      }
+    };
+    try {
+      for (const f of fs.readdirSync(ROOMS_DIR)) {
+        if (!/^[^.]+\.json$/.test(f)) continue;
+        try { look(f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(ROOMS_DIR, f), 'utf8'))); } catch { /* unreadable */ }
+      }
+    } catch { /* no rooms yet */ }
+    for (const [coll, set] of found) if (set.size) { props.setRooms(coll, [...set]); log(`Prop "${coll}" now only shows in: ${[...set].join(', ')}`); }
+  }
+  try { claimOldProps(); } catch (e) { log('Props: couldn\'t sort out old props:', e.message); }
   /** A prop collection, if this campaign's game has it. */
   const propColl = (room, id) => { const c = props.get(id); return propsAllowed(room, c) ? c : null; };
   // each person gets a key for prop pages: it says who they are, without exposing their main access key
@@ -1593,7 +1617,7 @@ export function startServer(opts = {}) {
     try {
       const files = (req.files || []).map((f) => ({ name: Buffer.from(f.originalname, 'latin1').toString('utf8'), data: f.buffer }));
       if (!files.length) return res.status(400).json({ error: 'Choose a .zip or .html files' });
-      const c = props.add(files, str(req.body?.title, 80));
+      const c = props.add(files, str(req.body?.title, 80), [req.lantern.room]);
       for (const r of rooms.values()) sendProps(r);
       res.json({ id: c.id });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -3837,8 +3861,18 @@ export function startServer(opts = {}) {
       for (const r of room.propStreams.get(id) || []) r.write('event: reset\ndata: {}\n\n');
       save(room); ok(ack);
     }));
+    // a prop from before 0.66.0 that every game lists: keep it to this game only
+    socket.on('prop:only-here', gmOnly((p, ack) => {
+      const c = propColl(room, str(p.coll, 60));
+      if (!c || c.builtin) throw new Error('No such prop');
+      props.setRooms(c.id, [room.id]);
+      for (const r of rooms.values()) sendProps(r);
+      ok(ack);
+    }));
     socket.on('prop:delete', gmOnly((p, ack) => {
-      props.remove(str(p.coll, 60));
+      const c = propColl(room, str(p.coll, 60));
+      if (!c) throw new Error('No such prop');
+      props.remove(c.id);
       for (const r of rooms.values()) sendProps(r);
       ok(ack);
     }));

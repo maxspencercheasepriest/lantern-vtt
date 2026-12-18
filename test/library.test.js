@@ -121,3 +121,29 @@ test('PDFs belong to their games; old ones go to the games they were shared in',
     assert.deepEqual(ids('thaw'), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('with owners on (Lantern Plus), a PDF is its uploader’s: another GM of the game sees it only if shared', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lantern-lib-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'library'));
+    fs.writeFileSync(path.join(dir, 'library', 'library.json'), JSON.stringify({ docs: [
+      { id: 'aaaaaaaa', title: 'Mine', status: 'ready', room: 'thaw', by: 'Flick', share: {} },
+      { id: 'bbbbbbbb', title: 'Shared', status: 'ready', room: 'thaw', by: 'Flick', share: { thaw: 'all' } },
+      { id: 'cccccccc', title: 'Old', status: 'ready', room: 'thaw', share: {} },
+    ] }));
+    const lib = new Library(dir);
+    lib.ownUploads = true;
+    const flick = { isGM: true, name: 'Flick' }, ben = { isGM: true, name: 'Ben' };
+    assert.deepEqual(lib.listFor('thaw', flick).map((d) => d.id).sort(), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
+    const bens = lib.listFor('thaw', ben);
+    assert.deepEqual(bens.map((d) => d.id).sort(), ['bbbbbbbb', 'cccccccc']);
+    assert.equal(bens.find((d) => d.id === 'bbbbbbbb').share, undefined, 'no GM controls on someone else’s');
+    assert.equal(lib.mine(lib.get('bbbbbbbb'), 'thaw', ben), false);
+    assert.equal(bens.find((d) => d.id === 'cccccccc').claimable, true);
+    lib.onlyIn('cccccccc', 'thaw', 'Flick');
+    assert.deepEqual(lib.listFor('thaw', ben).map((d) => d.id), ['bbbbbbbb']);
+    // a module brings Flick's PDF into Ben's game: Ben owns it there too
+    lib.addRoom('aaaaaaaa', 'bens', 'Ben');
+    assert.ok(lib.mine(lib.get('aaaaaaaa'), 'bens', ben));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

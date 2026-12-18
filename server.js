@@ -1297,6 +1297,12 @@ export function startServer(opts = {}) {
   // ---------- props (interactive in-world screens; see props.js) ----------
   // built-in props belong to one game: the Thaw kit only appears in Cyberpunk RED campaigns
   const props = new Props(DATA_DIR, [{ id: 'thaw', title: 'Thaw (Cyberpunk RED)', dir: path.join(__dirname, 'public', 'handouts', 'thaw'), rulesets: ['cpr'] }]);
+  // With an add-on that says so (Lantern Plus), what a GM uploads (props, PDFs) is theirs alone: another GM of the same
+  // game doesn't see it unless it's shown to them like to any player. Without one, every GM of the game sees it.
+  const ownUploads = addon?.ownUploads === true;
+  const ownsProp = (c, viewer) => !ownUploads || !c || c.builtin || !c.by || c.by === viewer.name;
+  /** The viewer as far as this collection goes: a GM who doesn't own it counts as a player. */
+  const propViewer = (c, viewer) => (viewer.isGM && !ownsProp(c, viewer) ? { ...viewer, isGM: false } : viewer);
   // uploaded props belong to the game they were added in (`rooms`); built-in ones to their game system
   const propsAllowed = (room, c) => !!c && (c.plugin ? pluginsOf(room).includes(c.plugin) : (!c.rulesets || c.rulesets.includes(room.settings.ruleset)) && (!c.rooms || c.rooms.includes(room.id)));
 
@@ -1371,12 +1377,16 @@ export function startServer(opts = {}) {
   const propShared = (room, collId, viewer) => viewer.isGM || Object.values(room.propShares[collId] || {}).some((a) => audienceHas(a, viewer));
   function propsFor(room, viewer) {
     return props.list().filter((c) => propsAllowed(room, props.get(c.id))).map((c) => {
+      const full = props.get(c.id);
+      const v = propViewer(full, viewer);
       const shares = room.propShares[c.id] || {};
-      const pages = viewer.isGM
+      const pages = v.isGM
         ? c.pages.map((pg) => ({ ...pg, share: shares[pg.file] || 'none' }))
-        : c.pages.filter((pg) => pageShared(room, c.id, pg.file, viewer));
-      return { ...c, pages };
-    }).filter((c) => viewer.isGM || c.pages.length);
+        : c.pages.filter((pg) => pageShared(room, c.id, pg.file, v));
+      // "Keep for me in this game": an upload from before it belonged to one game (or, with owners, to one person)
+      const claimable = v.isGM && !c.builtin && (c.everywhere || (ownUploads && !full.by));
+      return { ...c, pages, mine: v.isGM, claimable };
+    }).filter((c) => c.mine || c.pages.length);
   }
   function sendProps(room) { for (const s of room.sockets) s.emit('props', propsFor(room, s.data), { maker: addon?.propMaker === true }); }
   /** Who's asking, from the key in the URL; and is this collection theirs to see? */
@@ -1385,7 +1395,7 @@ export function startServer(opts = {}) {
     if (!who) { res.status(401).type('text').send('This prop link has expired. Open it again from Lantern.'); return null; }
     const room = getRoom(who.room);
     const coll = propColl(room, req.params.coll);
-    if (!coll || !propShared(room, coll.id, who)) { res.status(404).type('text').send('Not shared with you.'); return null; }
+    if (!coll || !propShared(room, coll.id, propViewer(coll, who))) { res.status(404).type('text').send('Not shared with you.'); return null; }
     return { who, room, coll };
   }
   const propCors = (req, res, next) => {
@@ -1620,7 +1630,7 @@ export function startServer(opts = {}) {
     try {
       const files = (req.files || []).map((f) => ({ name: Buffer.from(f.originalname, 'latin1').toString('utf8'), data: f.buffer }));
       if (!files.length) return res.status(400).json({ error: 'Choose a .zip or .html files' });
-      const c = props.add(files, str(req.body?.title, 80), [req.lantern.room]);
+      const c = props.add(files, str(req.body?.title, 80), [req.lantern.room], req.lantern.name);
       for (const r of rooms.values()) sendProps(r);
       res.json({ id: c.id });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -1711,7 +1721,6 @@ export function startServer(opts = {}) {
       for (const t of gone) if (!kept.has(t.file)) fs.rm(path.join(ART_FILES, t.file), { force: true }, () => {});
     },
   };
-  app.use('/token-art', express.static(ART_FILES, { maxAge: '30d', immutable: true, index: false }));
   // who may add or remove art: the add-on decides (Lantern Plus: admins), else any GM
   const artManager = (t) => (addon?.canManageArt ? !!addon.canManageArt(t.name) : t.isGM);
   app.get('/api/token-art', (req, res) => {
@@ -1759,7 +1768,10 @@ export function startServer(opts = {}) {
   stamped.use(express.static(path.join(__dirname, 'public'), lasting));
   app.use(express.static(path.join(__dirname, 'public'), fresh));
   app.use('/shared', express.static(path.join(__dirname, 'shared'), fresh));
-  app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }));
+  // an add-on that puts a login in front of these (Lantern Plus) says so: then no shared cache (Cloudflare) may keep them
+  const fileCache = (days) => ({ maxAge: `${days}d`, immutable: true, ...(addon?.privateFiles ? { setHeaders: (res) => res.set('Cache-Control', `private, max-age=${days * 86400}, immutable`) } : {}) });
+  app.use('/uploads', express.static(UPLOAD_DIR, fileCache(7)));
+  app.use('/token-art', express.static(ART_FILES, { ...fileCache(30), index: false }));
 
   const uploadTokens = new Map(); // token -> { room, name, isGM }
   const MIME_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -2048,6 +2060,7 @@ export function startServer(opts = {}) {
   // ---------- PDF library ----------
   const LIBRARY_MAX_MB = Number(opts.libraryMaxMb ?? process.env.LIBRARY_MAX_MB ?? 1024);
   const library = new Library(DATA_DIR, { onChange: () => sendLibraryAll(), log });
+  library.ownUploads = addon?.ownUploads === true; // PDFs are their uploader's (Lantern Plus)
   const tokenInfo = (req) => uploadTokens.get(req.get('x-upload-token') || req.query.t);
   const pdfUpload = multer({
     dest: path.join(DATA_DIR, 'library', 'incoming'),
@@ -2200,9 +2213,9 @@ export function startServer(opts = {}) {
         fs.copyFileSync(path.join(tmp, `${id}.pdf`), path.join(library.dir, `${id}.pdf`));
         docs.push({ id, title: str(info.title, 120) || 'PDF', pages: num(info.pages, 0, 0, 100000), size: fs.statSync(path.join(library.dir, `${id}.pdf`)).size, uploadedAt: Date.now(), share: {} });
       }
-      for (const d of docs) d.room = room.id;
+      for (const d of docs) { d.room = room.id; if (gm) d.by = gm; }
       library.adopt(docs);
-      for (const id of pdfs) library.addRoom(id, room.id); // one that was already here joins this game too
+      for (const id of pdfs) library.addRoom(id, room.id, gm); // one that was already here joins this game (and this GM) too
       for (const p of arr(meta.pdfs)) if (p?.share === 'all' && library.get(p.id)) library.update(p.id, room.id, { share: 'all' });
       // the GM's characters (the module's NPCs), with new ids; tokens follow them
       const sheetIds = new Map();
@@ -2339,7 +2352,7 @@ export function startServer(opts = {}) {
     if (!t) return res.status(401).end();
     if (!t.isGM) return res.status(403).end();
     const doc = library.get(req.params.id);
-    if (!doc || !library.inGame(doc, t.room)) return res.status(404).json({ error: 'No such PDF' });
+    if (!doc || !library.mine(doc, t.room, t)) return res.status(404).json({ error: 'No such PDF' });
     const r = library.scenario(req.params.id);
     if (!r) return res.status(404).json({ error: 'Not analysed yet' });
     res.set('Cache-Control', 'no-store');
@@ -3848,9 +3861,10 @@ export function startServer(opts = {}) {
     socket.on('lights:forget', gmOnly((p, ack) => { lights.forget(); lightsDone(ack); }));
 
     // ----- props -----
+    // a prop this GM may manage: in this game and (with owners) their own upload
+    const myProp = (id) => { const c = propColl(room, str(id, 60)); if (!c || !ownsProp(c, me())) throw new Error('No such prop'); return c; };
     socket.on('prop:show', gmOnly((p, ack) => {
-      const c = propColl(room, str(p.coll, 60));
-      if (!c) throw new Error('No such prop');
+      const c = myProp(p.coll);
       const file = str(p.file, 300) || 'index.html';
       if (!props.resolve(c, file)) throw new Error('No such page in that prop');
       const to = Array.isArray(p.to) ? p.to.map(cleanName).filter(Boolean).slice(0, 20) : [];
@@ -3863,28 +3877,27 @@ export function startServer(opts = {}) {
       sendProps(room); save(room); ok(ack);
     }));
     socket.on('prop:unshare', gmOnly((p, ack) => {
-      const id = str(p.coll, 60);
+      const id = myProp(p.coll).id;
       if (p.file) { if (room.propShares[id]) delete room.propShares[id][str(p.file, 300)]; }
       else delete room.propShares[id];
       sendProps(room); save(room); ok(ack);
     }));
     socket.on('prop:reset', gmOnly((p, ack) => {
-      const id = str(p.coll, 60);
+      const id = myProp(p.coll).id;
       room.propState[id] = { state: {}, version: (room.propState[id]?.version || 0) + 1 };
       for (const r of room.propStreams.get(id) || []) r.write('event: reset\ndata: {}\n\n');
       save(room); ok(ack);
     }));
     // a prop from before 0.65.1 that every game lists: keep it to this game only
     socket.on('prop:only-here', gmOnly((p, ack) => {
-      const c = propColl(room, str(p.coll, 60));
-      if (!c || c.builtin) throw new Error('No such prop');
-      props.setRooms(c.id, [room.id]);
+      const c = myProp(p.coll);
+      if (c.builtin) throw new Error('No such prop');
+      props.setRooms(c.id, [room.id], ownUploads ? me().name : undefined);
       for (const r of rooms.values()) sendProps(r);
       ok(ack);
     }));
     socket.on('prop:delete', gmOnly((p, ack) => {
-      const c = propColl(room, str(p.coll, 60));
-      if (!c) throw new Error('No such prop');
+      const c = myProp(p.coll);
       props.remove(c.id);
       for (const r of rooms.values()) sendProps(r);
       ok(ack);
@@ -3892,7 +3905,7 @@ export function startServer(opts = {}) {
 
     // ----- PDF library -----
     // a PDF of this game (one from another game is "No such document")
-    const myDoc = (id) => { const d = library.get(str(id, 32)); if (!d || !library.inGame(d, room.id)) throw new Error('No such document'); return d; };
+    const myDoc = (id) => { const d = library.get(str(id, 32)); if (!d || !library.mine(d, room.id, me())) throw new Error('No such document'); return d; };
     socket.on('library:update', gmOnly((p, ack) => {
       myDoc(p.id);
       library.update(str(p.id, 32), room.id, {
@@ -3902,13 +3915,13 @@ export function startServer(opts = {}) {
       ok(ack);
     }));
     socket.on('library:delete', gmOnly((p, ack) => { library.removeFrom(myDoc(p.id).id, room.id); ok(ack); }));
-    socket.on('library:only-here', gmOnly((p, ack) => { library.onlyIn(myDoc(p.id).id, room.id); ok(ack); }));
+    socket.on('library:only-here', gmOnly((p, ack) => { library.onlyIn(myDoc(p.id).id, room.id, library.ownUploads ? me().name : ''); ok(ack); }));
     socket.on('library:reindex', gmOnly((p, ack) => { library.index(myDoc(p.id).id); ok(ack); }));
     // scenario prep: analyse in the background, report progress, say when it's ready
     socket.on('library:analyse', gmOnly((p, ack) => {
       const id = str(p.id, 32);
       const doc = library.get(id);
-      if (!doc || !library.inGame(doc, room.id)) throw new Error('No such PDF');
+      if (!doc || !library.mine(doc, room.id, me())) throw new Error('No such PDF');
       if (doc.status !== 'ready') throw new Error('Wait until the PDF has finished indexing');
       if (!p.force && library.scenario(id)) return ok(ack, { state: 'ready' });
       if (p.force) fs.rm(library.scenarioPath(doc), { force: true }, () => {});

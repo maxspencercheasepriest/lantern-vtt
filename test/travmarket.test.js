@@ -100,3 +100,9 @@ test('buying: weapons get a row, better armour is worn, the rest is equipment, c
   assert.equal(r2.data.armour, 'Cloth');
   assert.match(r2.data.equipment, /\nJack \(50Cr\)$/);
 });
+
+test('a catalogue’s own categories get a capital letter', async () => {
+  const { catName } = await import('../shared/travmarket.js');
+  assert.equal(catName('augments'), 'Augments');
+  assert.equal(catName('slug'), 'Slug guns');
+});

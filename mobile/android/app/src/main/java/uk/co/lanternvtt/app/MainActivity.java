@@ -1,6 +1,7 @@
 package uk.co.lanternvtt.app;
 
 import android.os.Bundle;
+import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -53,8 +54,12 @@ public class MainActivity extends BridgeActivity {
             new OnBackPressedCallback(true) {
                 @Override
                 public void handleOnBackPressed() {
-                    if (bridge != null && bridge.getWebView().canGoBack()) {
-                        bridge.getWebView().goBack();
+                    WebView web = bridge == null ? null : bridge.getWebView();
+                    String url = web == null ? null : web.getUrl();
+                    if (web != null && web.canGoBack()) {
+                        web.goBack();
+                    } else if (url != null && url.startsWith(ACCOUNT_SITE)) {
+                        web.loadUrl(bridge.getLocalUrl()); // the site with no page before it: the app's first screen
                     } else {
                         moveTaskToBack(true);
                     }

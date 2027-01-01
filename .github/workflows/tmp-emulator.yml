@@ -1,0 +1,22 @@
+name: Temporary emulator check
+on: { push: { branches: ['claude/project-thread-6hjj47'] } }
+jobs:
+  emu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null || true
+      - run: npm ci && npm run mobile:sync && echo "sdk.dir=$ANDROID_HOME" > mobile/android/local.properties && chmod +x mobile/android/gradlew
+      - run: cd mobile/android && ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          working-directory: mobile/android
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest || (adb logcat -d | grep -iE "capacitor|chromium|lantern" | tail -80; cat app/build/outputs/androidTest-results/connected/debug/*.xml | head -60; exit 1)

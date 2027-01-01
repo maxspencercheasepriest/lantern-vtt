@@ -3,7 +3,8 @@
   "appName": "Lantern VTT",
   "webDir": "mobile/www",
   "server": {
-    "androidScheme": "http"
+    "androidScheme": "http",
+    "allowNavigation": ["lanternrpg.party"]
   },
   "android": {
     "path": "mobile/android",

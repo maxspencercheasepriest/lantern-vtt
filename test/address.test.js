@@ -40,3 +40,26 @@ test('tunnel helpers', () => {
   assert.equal(cloudflaredAsset('darwin', 'arm64').file, 'cloudflared-darwin-arm64.tgz');
   assert.equal(cloudflaredAsset('linux', 'x64').bin, 'cloudflared');
 });
+
+test('the Android app opens lanternrpg.party links on the site itself, and nothing else', () => {
+  const ctx = { window: {}, document: { documentElement: { classList: { add() {} } } }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, location: {}, URL };
+  vm.runInNewContext(readFileSync(new URL('../mobile/app-shell.js', import.meta.url), 'utf8'), ctx);
+  const { accountUrl, accountSite } = ctx.window.lanternApp;
+  const CASES = [
+    ['lanternrpg.party', 'https://lanternrpg.party/home.html'],
+    [' http://www.LanternRPG.party/ ', 'https://lanternrpg.party/home.html'],
+    ['https://lanternrpg.party/invite/abc123', 'https://lanternrpg.party/invite/abc123'],
+    ['https://lanternrpg.party/?room=thaw', 'https://lanternrpg.party/?room=thaw'],
+    ['https://lanternrpg.party.evil.com/', null],
+    ['https://evil.com/?x=lanternrpg.party', null],
+    ['https://lanternrpg.party@evil.com/', null],
+    ['192.168.1.20:3000', null],
+    ['', null],
+  ];
+  for (const [input, want] of CASES) assert.equal(accountUrl(input), want, input);
+  assert.equal(accountUrl('lanternrpg.party', 'thaw'), 'https://lanternrpg.party/?room=thaw');
+  // the app's web view and its GoDice set-up must agree on the site
+  const host = new URL(accountSite).hostname;
+  assert.deepEqual(JSON.parse(readFileSync(new URL('../capacitor.config.json', import.meta.url), 'utf8')).server.allowNavigation, [host]);
+  assert.match(readFileSync(new URL('../mobile/android/app/src/main/java/uk/co/lanternvtt/app/MainActivity.java', import.meta.url), 'utf8'), new RegExp(`ACCOUNT_SITE = "${accountSite}"`));
+});

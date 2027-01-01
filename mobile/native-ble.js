@@ -62,4 +62,7 @@ function install() {
   if (window.lanternApp) window.lanternApp.nativeBluetooth = true;
 }
 
-install();
+// In the app's own pages this file loads straight after the driver. On lanternrpg.party the app runs it before the
+// page has anything in it (MainActivity.java), so wait: "interactive" comes after the driver and before Lantern's modules.
+if (window.GoDie || document.readyState !== 'loading') install();
+else document.addEventListener('readystatechange', install, { once: true });

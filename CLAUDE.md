@@ -4,7 +4,7 @@ Read this first. It's the handover between sessions. The README is the user-faci
 
 ## What it is
 
-A self-hosted virtual tabletop (a "Fantasy Grounds / Roll20 clone") built for **Flick** (the GitHub account is maxspencercheasepriest) to run games for friends. Repo: `maxspencercheasepriest/lantern-vtt`. Current version: **0.66.0** (in `package.json`).
+A self-hosted virtual tabletop (a "Fantasy Grounds / Roll20 clone") built for **Flick** (the GitHub account is maxspencercheasepriest) to run games for friends. Repo: `maxspencercheasepriest/lantern-vtt`. Current version: **0.66.1** (in `package.json`).
 
 How it runs:
 - **Desktop app** (Electron): Windows NSIS installer, Mac DMGs (arm64 and x64), Linux AppImage, and `.deb` for x64 and arm64 — the deb is what a Chromebook installs under Crostini. The GM picks **Host** (runs the server inside the app) or **Join**.
@@ -101,6 +101,7 @@ Flick runs it on **Intel Macs** as the GM: point them to the `-mac-x64.dmg` file
 
 Other code:
 - **Electron** (`electron/`): the launcher (Host/Join, plus a **Your campaigns** grid from `listCampaigns(DATA_DIR)` exported by server.js, via `launcher:campaigns`; thumbnails are `rooms/<id>.thumb.jpg`, sent by the GM's table every few minutes as `campaign:thumb` from `public/js/thumb.js`), a custom Bluetooth picker for GoDice, camera and microphone permissions, a one-time relaunch to trust joined `http://` addresses (so Web Bluetooth works on them), and the tunnel. `build/after-pack.cjs` stamps the Windows exe and ad-hoc signs the Mac app.
+- **Android and lanternrpg.party** (0.66.1, Flick asked 1 Jan 2027: "App needs to connect to server games"): games with logins open from the site itself inside the app's web view, not from the app's own copy of the interface (uploads need the login cookie, and Plus's pages and version come along). `app-shell.js` `accountUrl(input, room)` spots the site's address or an invite link; `#app-login` on the join screen. `server.allowNavigation` lists only `lanternrpg.party` (everything else leaves for the browser), and `MainActivity.load()` runs Capacitor's bridge, the Bluetooth plugin and `native-ble.js` on that one site, since Capacitor only sets plugins up on the app's own pages. Back = previous page, then leaves the app. No other login server works in the app. `mobile/native-ble.js` must install before godice.js runs (it reads `window.NativeGoDie` at load).
 - **Android** (`mobile/`, `capacitor.config.json`): `npm run mobile:sync` copies `public` into `mobile/www`, injects `app-shell.js` and `native-ble.js`, then runs `cap sync`. Uses `androidScheme: 'http'` (so http://localhost counts as secure) and `allowMixedContent`. The server's CORS allowlist covers the app's origins.
 
 ## Conventions

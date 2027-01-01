@@ -266,7 +266,9 @@ On **IIS**, that means ARR plus the WebSocket Protocol feature. For a permanent 
 
 The Android app lets players join a game from a tablet. It's a **companion**: the game is still hosted by the GM's desktop app or server. It's laid out for tablets. It runs on phones too, but the table is cramped there.
 
-**Joining.** Enter the GM's address (the one their launcher shows, e.g. `192.168.1.20:3000`), the campaign name and your name. The app remembers the address. Everything works as on a computer:
+**Games on lanternrpg.party.** Press **Log in to lanternrpg.party** on the app's first screen, or paste your invite link into the address box. The site opens inside the app: log in once, then open a game from *Your games*. GoDice and the camera work there too. The Back button takes you back to the app's first screen. Other servers with logins open in the tablet's browser instead.
+
+**Joining a game someone hosts themselves.** Enter the GM's address (the one their launcher shows, e.g. `192.168.1.20:3000`), the campaign name and your name. The app remembers the address. Everything works as on a computer:
 - the map: drag to pan, pinch with two fingers to zoom, and long-press a token for its sheet
 - sheets, dice and chat
 - the combat tracker, notes, rules and PDFs
@@ -280,7 +282,7 @@ The Android app lets players join a game from a tablet. It's a **companion**: th
 
 **GoDice** in the app use the built-in driver, so they read standard d6 dice. Particula's library for other shells only works in desktop browsers and the desktop app.
 
-**Versions.** The app and the GM's Lantern should be the same version. The app warns when they aren't.
+**Versions.** For a game someone hosts themselves, the app and the GM's Lantern should be the same version. The app warns when they aren't. Games on lanternrpg.party are always the site's own version.
 
 **Updates and signing.** The APK from GitHub is *debug-signed* unless you give the build your own key. Each build is then signed differently, so to update you uninstall the old app first. You lose only the remembered address. To have updates install over the top instead:
 1. Create a key once (Java's `keytool` comes with any JDK):

@@ -508,6 +508,9 @@ mark { background: #e8a33d55; color: inherit; border-radius: 2px; padding: 0 1px
   .win-head button { padding: 6px 10px; font-size: 18px; }
   .window { resize: none; }
 }
+.app-login { display: grid; gap: .6rem; }
+.app-login p { margin: 0; }
+.app-login[hidden] { display: none; }
 .in-app body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
 .in-app input, .in-app textarea, .in-app .md, .in-app .chat-log { -webkit-user-select: text; user-select: text; }
 

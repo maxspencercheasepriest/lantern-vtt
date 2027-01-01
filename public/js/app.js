@@ -66,13 +66,24 @@ if (APP) {
   form.server.addEventListener('input', () => {
     const m = /[?&]room=([a-z0-9-]{1,40})/i.exec(form.server.value);
     if (m) form.room.value = m[1].toLowerCase();
+    accountFields();
   });
+  // games with logins open from their own site, where your login says who you are: no room or name to fill in
+  const accountFields = () => {
+    const on = !!APP.accountUrl?.(form.server.value);
+    for (const f of [form.room, form.name, form.gmPassword]) { f.closest('label').hidden = on; f.disabled = on; }
+  };
+  accountFields();
+  $('#app-login').hidden = false;
+  $('#app-login button').addEventListener('click', () => { location.href = APP.accountUrl(APP.accountSite); });
 }
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const payload = { room: form.room.value.trim().toLowerCase(), name: form.name.value.trim(), gmPassword: form.gmPassword.value };
   if (APP) {
+    const site = APP.accountUrl?.(form.server.value);
+    if (site) { location.href = site; return; }
     const addr = APP.normalise(form.server.value);
     if (!addr) { $('#join-error').textContent = 'Enter the GM\'s address, e.g. 192.168.1.20:3000'; return; }
     if (addr !== SERVER) {
@@ -89,7 +100,7 @@ form.addEventListener('submit', async (e) => {
   try {
     await join(payload);
   } catch (err) {
-    $('#join-error').textContent = err.message;
+    $('#join-error').textContent = APP && err.message === 'Log in first' ? `This game needs a login. Open ${SERVER} in your tablet's or phone's browser instead.` : err.message;
   }
 });
 

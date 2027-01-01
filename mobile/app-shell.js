@@ -24,6 +24,19 @@
     } catch { return null; }
   }
 
+  // Games on lanternrpg.party need a login, so they open from the site itself: its own login, Your games, and always
+  // the same version as the server. The app lets its web view go to this one site (capacitor.config.json).
+  const ACCOUNT_SITE = 'https://lanternrpg.party';
+  /** The page to open for an address or invite link on the account site, or null for any other server. */
+  function accountUrl(input, room) {
+    const a = String(input || '').trim();
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(a) ? a : `https://${a}`); } catch { return null; }
+    if (u.hostname.replace(/^www\./, '') !== new URL(ACCOUNT_SITE).hostname) return null;
+    if (u.pathname !== '/' || u.search) return ACCOUNT_SITE + u.pathname + u.search + u.hash;
+    return ACCOUNT_SITE + (room ? `/?room=${encodeURIComponent(room)}` : '/home.html');
+  }
+
   let pendingJoin = null;
   try { pendingJoin = JSON.parse(read('lantern.pendingJoin', sessionStorage) || 'null'); } catch {}
   try { sessionStorage.removeItem('lantern.pendingJoin'); } catch {}
@@ -34,6 +47,8 @@
     server: read('lantern.server') || '',
     pendingJoin,
     normalise,
+    accountSite: ACCOUNT_SITE,
+    accountUrl,
     setServer(addr, joinPayload) {
       write('lantern.server', addr);
       if (joinPayload) write('lantern.pendingJoin', JSON.stringify(joinPayload), sessionStorage);
